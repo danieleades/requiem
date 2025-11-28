@@ -19,6 +19,7 @@ requirements-manager-core.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap = { version = "4.5.51", features = ["derive"] }
+clap_complete = "4.5"
 nonempty.workspace = true
 owo-colors = "4.1.0"
 regex = "1.11.1"
