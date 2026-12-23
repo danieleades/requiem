@@ -13,7 +13,10 @@ pub mod hrid;
 pub use hrid::{Error as HridError, FormattedHrid, Hrid};
 
 pub mod tree;
-pub use tree::{AcceptLinkError, LinkRequirementError, SuspectLink, Tree, TreeInsertError};
+pub use tree::{
+    AcceptLinkError, CycleError, LinkRequirementError, RemoveRequirementError, RenameError,
+    SuspectLink, Tree, TreeInsertError, UnlinkRequirementError,
+};
 
 pub mod requirement_view;
 pub use requirement_view::RequirementView;

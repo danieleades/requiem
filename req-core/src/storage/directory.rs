@@ -26,10 +26,13 @@ mod flush;
 mod load;
 mod maintenance;
 
-pub use edit::AddRequirementError;
+pub use edit::{
+    AddRequirementError, DeleteRequirementError, MoveRequirementError, RenameRequirementError,
+    UpdateRequirementError,
+};
 pub use flush::FlushError;
 pub use load::DirectoryLoadError;
-pub use maintenance::{AcceptResult, AcceptSuspectLinkError};
+pub use maintenance::{AcceptResult, AcceptSuspectLinkError, SyncPathsError};
 
 /// A filesystem backed store of requirements.
 pub struct Directory {

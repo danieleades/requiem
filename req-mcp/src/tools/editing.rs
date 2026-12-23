@@ -415,9 +415,9 @@ pub(super) async fn create_requirement(
                     "child requirement missing after creation",
                     Some(json!({ "child": ReqMcpServer::format_hrid(requirement.hrid(), digits) })),
                 ),
-                LinkRequirementError::WouldCreateCycle(message) => McpError::invalid_params(
+                LinkRequirementError::WouldCreateCycle(cycle) => McpError::invalid_params(
                     "cannot create link: would form a cycle",
-                    Some(json!({ "reason": message })),
+                    Some(json!({ "reason": cycle.to_string() })),
                 ),
             })?;
     }
@@ -537,9 +537,9 @@ pub(super) async fn link_requirement(
                 "parent requirement not found",
                 Some(json!({ "parent": ReqMcpServer::format_hrid(&parent, digits) })),
             ),
-            LinkRequirementError::WouldCreateCycle(message) => McpError::invalid_params(
+            LinkRequirementError::WouldCreateCycle(cycle) => McpError::invalid_params(
                 "cannot create link: would form a cycle",
-                Some(json!({ "reason": message })),
+                Some(json!({ "reason": cycle.to_string() })),
             ),
         })?;
 

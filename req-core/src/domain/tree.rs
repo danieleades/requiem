@@ -36,7 +36,10 @@ mod error;
 mod link;
 mod suspect;
 
-pub use error::{AcceptLinkError, LinkError, LinkRequirementError, TreeInsertError};
+pub use error::{
+    AcceptLinkError, CycleError, LinkError, LinkRequirementError, RemoveRequirementError,
+    RenameError, TreeInsertError, UnlinkRequirementError,
+};
 pub use link::LinkOutcome;
 pub use suspect::SuspectLink;
 
@@ -357,15 +360,15 @@ impl Tree {
     /// # Errors
     ///
     /// Returns an error if the requirement doesn't exist.
-    pub fn remove_requirement(&mut self, uuid: Uuid) -> anyhow::Result<()> {
+    pub fn remove_requirement(&mut self, uuid: Uuid) -> Result<(), RemoveRequirementError> {
         // Check if requirement exists
         if !self.requirements.contains_key(&uuid) {
-            anyhow::bail!("Requirement with UUID {uuid} not found");
+            return Err(RemoveRequirementError::NotFound(uuid));
         }
 
         // Get HRID before removing
         let Some(hrid) = self.hrids.get(&uuid).cloned() else {
-            anyhow::bail!("Requirement UUID {uuid} has no HRID mapping");
+            return Err(RemoveRequirementError::MissingHrid(uuid));
         };
 
         // Remove all edges connected to this node
