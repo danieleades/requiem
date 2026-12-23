@@ -95,12 +95,12 @@ jobs:
       - name: Install mdBook
         uses: taiki-e/install-action@v2
         with:
-          tool: mdbook@0.4.51  # todo: use a renovate matcher to keep this up to date
+          tool: mdbook@0.4.51
 
       - name: Install mdbook-yml-header
         uses: taiki-e/install-action@v2
         with:
-          tool: mdbook-yml-header@0.1.4  # todo: use a renovate matcher to keep this up to date
+          tool: mdbook-yml-header@0.1.4
 
       - name: Build mdBook example
         run: mdbook build
@@ -128,29 +128,3 @@ jobs:
         run: cargo run --bin req -- -r docs/src/requirements status
       - name: Check mdBook navigation is up to date
         run: cargo run --bin req -- -r docs/src/requirements export summary --file docs/src/SUMMARY.md --check
-
-  dependabot:
-    needs:
-      [
-        test,
-        format,
-        lint,
-        msrv,
-        docs,
-        cargo-deny,
-        coverage,
-        example-mdbook,
-        example-sphinx,
-        requirements,
-      ]
-    permissions:
-      contents: write
-      pull-requests: write
-    runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
-    steps:
-      - name: Enable auto-merge for Dependabot PRs
-        run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
