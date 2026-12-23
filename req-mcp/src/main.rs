@@ -44,10 +44,6 @@ async fn main() -> Result<()> {
         )
     })?;
 
-    // Count requirements for logging
-    let count = state.directory.read().await.requirements().count();
-    tracing::info!("Loaded {} requirements", count);
-
     let server = ReqMcpServer::new(state);
 
     tracing::info!("Starting MCP server over stdio");

@@ -44,40 +44,36 @@ pub(super) async fn review(
     let params = params.0;
     let kind_filter = params.kind.as_ref().map(|k| k.trim().to_uppercase());
 
-    let response = {
-        let directory = server.state.directory.read().await;
-        let digits = directory.config().digits();
+    server
+        .read(move |directory| {
+            let digits = directory.config().digits();
 
-        let suspect_links = directory
-            .suspect_links()
-            .into_iter()
-            .filter(|link| {
-                kind_filter.as_ref().is_none_or(|kind| {
-                    link.child_hrid.kind() == kind || link.parent_hrid.kind() == kind
+            let suspect_links = directory
+                .suspect_links()
+                .into_iter()
+                .filter(|link| {
+                    kind_filter.as_ref().is_none_or(|kind| {
+                        link.child_hrid.kind() == kind || link.parent_hrid.kind() == kind
+                    })
                 })
-            })
-            .map(|link| SuspectLinkView {
-                child: ReqMcpServer::format_hrid(&link.child_hrid, digits),
-                parent: ReqMcpServer::format_hrid(&link.parent_hrid, digits),
-                stored_fingerprint: link.stored_fingerprint,
-                current_fingerprint: link.current_fingerprint,
-            })
-            .collect();
+                .map(|link| SuspectLinkView {
+                    child: ReqMcpServer::format_hrid(&link.child_hrid, digits),
+                    parent: ReqMcpServer::format_hrid(&link.parent_hrid, digits),
+                    stored_fingerprint: link.stored_fingerprint,
+                    current_fingerprint: link.current_fingerprint,
+                })
+                .collect();
 
-        drop(directory);
+            let response = ReviewResponse {
+                kind: kind_filter,
+                suspect_links,
+            };
 
-        ReviewResponse {
-            kind: kind_filter,
-            suspect_links,
-        }
-    };
-
-    let summary = format!(
-        "{} suspect link(s) pending review",
-        response.suspect_links.len()
-    );
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "review response")?,
-    ))
+            let summary = format!(
+                "{} suspect link(s) pending review",
+                response.suspect_links.len()
+            );
+            Ok((summary, response))
+        })
+        .await
 }

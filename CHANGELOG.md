@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `req review --accept --all` accepts only the links matching `--child`, `--parent` and `--kind`, instead of every suspect link
 - `req review --accept` exits `2` when links can't be accepted because their parent is missing, and `64` when the given link doesn't exist or the selection is incomplete ([#76](https://github.com/danieleades/requiem/issues/76))
 
+### Fixed
+
+- the MCP server reloads requirements and config from disk on every tool call, so it no longer returns stale data or overwrites edits made since it started ([#91](https://github.com/danieleades/requiem/issues/91))
+
 ## [0.1.1](https://github.com/danieleades/requiem/compare/v0.1.0...v0.1.1) - 2025-11-14
 
 ### Added

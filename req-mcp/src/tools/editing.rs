@@ -2,7 +2,9 @@
 
 use std::{collections::BTreeSet, fs};
 
-use requiem_core::{Directory, Hrid, LinkRequirementError};
+use requiem_core::{
+    storage::directory::AddRequirementError, Directory, Hrid, LinkRequirementError,
+};
 use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -213,16 +215,6 @@ fn requirement_details(
     })
 }
 
-/// Persist pending changes, mapping failures to an MCP error.
-fn flush(directory: &mut Directory) -> Result<(), McpError> {
-    directory.flush().map(|_| ()).map_err(|error| {
-        McpError::internal_error(
-            "failed to persist changes",
-            Some(json!({ "reason": error.to_string() })),
-        )
-    })
-}
-
 pub(super) async fn create_requirement_kind(
     server: &ReqMcpServer,
     params: Parameters<CreateRequirementKindParams>,
@@ -238,70 +230,91 @@ pub(super) async fn create_requirement_kind(
     }
 
     let kind = raw_kind.to_uppercase();
-    let description_input = params.description.as_ref().map(|d| d.trim());
+    let description_input = params.description.map(|d| d.trim().to_string());
 
-    let mut directory = server.state.directory.write().await;
-    let root = directory.root().to_path_buf();
-    let mut config = directory.config().clone();
+    server
+        .mutate(move |directory| {
+            let mut config = directory.config().clone();
 
-    let added = config.add_kind(&kind);
-    match description_input {
-        Some("") => config.set_kind_description(&kind, None),
-        Some(desc) => config.set_kind_description(&kind, Some(desc.to_string())),
-        None => {}
-    }
+            let added = config.add_kind(&kind);
+            // An empty description clears the existing one.
+            if description_input.is_some() {
+                config.set_kind_description(&kind, description_input);
+            }
 
-    let config_dir = root.join(".req");
-    fs::create_dir_all(&config_dir).map_err(|error| {
-        McpError::internal_error(
-            "failed to ensure .req directory",
-            Some(json!({ "path": config_dir, "reason": error.to_string() })),
-        )
-    })?;
+            // Adding the first allowed kind disallows all others. If any are in
+            // use, the saved config would make the store unloadable.
+            let disallowed: BTreeSet<&str> = directory
+                .requirements()
+                .map(|requirement| requirement.hrid.kind())
+                .filter(|kind| !config.is_kind_allowed(kind))
+                .collect();
+            if !disallowed.is_empty() {
+                return Err(McpError::invalid_params(
+                    "all kinds are currently allowed, and adding one would disallow kinds that \
+                     are in use; list those in allowed_kinds in .req/config.toml first",
+                    Some(json!({ "kind": kind, "kinds_in_use": disallowed })),
+                ));
+            }
 
-    let config_path = config_dir.join("config.toml");
-    config.save(&config_path).map_err(|reason| {
-        McpError::internal_error(
-            "failed to write config.toml",
-            Some(json!({ "path": config_path, "reason": reason })),
-        )
-    })?;
+            let config_dir = directory.root().join(".req");
+            fs::create_dir_all(&config_dir).map_err(|error| {
+                McpError::internal_error(
+                    "failed to ensure .req directory",
+                    Some(json!({ "path": config_dir, "reason": error.to_string() })),
+                )
+            })?;
 
-    let reloaded = Directory::new(root).map_err(|error| {
-        McpError::internal_error(
-            "failed to reload requirements after config update",
-            Some(json!({ "reason": error.to_string() })),
-        )
-    })?;
-    *directory = reloaded;
+            let config_path = config_dir.join("config.toml");
+            config.save(&config_path).map_err(|reason| {
+                McpError::internal_error(
+                    "failed to write config.toml",
+                    Some(json!({ "path": config_path, "reason": reason })),
+                )
+            })?;
 
-    let description = directory
-        .config()
-        .metadata_for_kind(&kind)
-        .and_then(|meta| meta.description.clone());
+            let description = config
+                .metadata_for_kind(&kind)
+                .and_then(|meta| meta.description.clone());
 
-    let response = CreateRequirementKindResponse {
-        kind: kind.clone(),
-        description,
-        added,
-        allowed_kinds: directory.config().allowed_kinds().to_vec(),
-    };
+            let response = CreateRequirementKindResponse {
+                kind: kind.clone(),
+                description,
+                added,
+                allowed_kinds: config.allowed_kinds().to_vec(),
+            };
 
-    let summary = if added {
-        format!("Kind {kind} added")
-    } else {
-        format!("Kind {kind} updated")
-    };
+            let summary = if added {
+                format!("Kind {kind} added")
+            } else {
+                format!("Kind {kind} updated")
+            };
 
-    drop(directory);
-
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "create_requirement_kind response")?,
-    ))
+            Ok((summary, response))
+        })
+        .await
 }
 
-#[allow(clippy::too_many_lines)]
+fn add_requirement_error(kind: &str, error: &AddRequirementError) -> McpError {
+    match error {
+        AddRequirementError::Hrid(reason) => McpError::invalid_params(
+            "invalid kind or namespace",
+            Some(json!({ "kind": kind, "reason": reason.to_string() })),
+        ),
+        AddRequirementError::Duplicate(reason) => McpError::invalid_params(
+            "requirement already exists",
+            Some(json!({ "reason": reason.to_string() })),
+        ),
+        AddRequirementError::DisallowedKind {
+            kind,
+            allowed_kinds,
+        } => McpError::invalid_params(
+            "kind is not allowed by configuration",
+            Some(json!({ "kind": kind, "allowed_kinds": allowed_kinds })),
+        ),
+    }
+}
+
 pub(super) async fn create_requirement(
     server: &ReqMcpServer,
     params: Parameters<CreateRequirementParams>,
@@ -339,72 +352,38 @@ pub(super) async fn create_requirement(
         .map(|parent| ReqMcpServer::parse_hrid(parent))
         .collect::<Result<_, _>>()?;
 
-    let mut directory = server.state.directory.write().await;
-    let digits = directory.config().digits();
+    server
+        .mutate(move |directory| {
+            let digits = directory.config().digits();
 
-    // Validate all parent HRIDs before creating anything to avoid partial
-    // inserts.
-    for parent in &parent_hrids {
-        if directory.find_by_hrid(parent).is_none() {
-            return Err(McpError::resource_not_found(
-                "parent requirement not found",
-                Some(json!({ "parent": ReqMcpServer::format_hrid(parent, digits) })),
-            ));
-        }
-    }
+            // Validate all parent HRIDs before creating anything to avoid
+            // partial inserts.
+            for parent in &parent_hrids {
+                if directory.find_by_hrid(parent).is_none() {
+                    return Err(McpError::resource_not_found(
+                        "parent requirement not found",
+                        Some(json!({ "parent": ReqMcpServer::format_hrid(parent, digits) })),
+                    ));
+                }
+            }
 
-    let requirement = if namespace.is_empty() {
-        directory
-            .add_requirement(&kind, content)
-            .map_err(|error| match error {
-                requiem_core::storage::directory::AddRequirementError::Hrid(reason) => {
-                    McpError::invalid_params(
-                        "invalid kind or namespace",
-                        Some(json!({ "kind": kind, "reason": reason.to_string() })),
-                    )
-                }
-                requiem_core::storage::directory::AddRequirementError::Duplicate(reason) => {
-                    McpError::invalid_params(
-                        "requirement already exists",
-                        Some(json!({ "reason": reason.to_string() })),
-                    )
-                }
-                requiem_core::storage::directory::AddRequirementError::DisallowedKind {
-                    kind,
-                    allowed_kinds,
-                } => McpError::invalid_params(
-                    "kind is not allowed by configuration",
-                    Some(json!({ "kind": kind, "allowed_kinds": allowed_kinds })),
-                ),
-            })?
-    } else {
-        directory
-            .add_requirement_with_namespace(namespace, &kind, content)
-            .map_err(|error| match error {
-                requiem_core::storage::directory::AddRequirementError::Hrid(reason) => {
-                    McpError::invalid_params(
-                        "invalid kind or namespace",
-                        Some(json!({ "kind": kind, "reason": reason.to_string() })),
-                    )
-                }
-                requiem_core::storage::directory::AddRequirementError::Duplicate(reason) => {
-                    McpError::invalid_params(
-                        "requirement already exists",
-                        Some(json!({ "reason": reason.to_string() })),
-                    )
-                }
-                requiem_core::storage::directory::AddRequirementError::DisallowedKind {
-                    kind,
-                    allowed_kinds,
-                } => McpError::invalid_params(
-                    "kind is not allowed by configuration",
-                    Some(json!({ "kind": kind, "allowed_kinds": allowed_kinds })),
-                ),
-            })?
-    };
+            let requirement = directory
+                .add_requirement_with_namespace(namespace, &kind, content)
+                .map_err(|error| add_requirement_error(&kind, &error))?;
 
-    for parent in parent_hrids {
-        directory
+            // The new file's path can already be taken by a file that isn't
+            // loaded under this HRID, such as one that is half-written.
+            if let Some(path) = directory.path_for(requirement.hrid())
+                && path.exists()
+            {
+                return Err(McpError::invalid_params(
+                    "cannot create requirement: a file already exists at its path",
+                    Some(json!({ "path": path })),
+                ));
+            }
+
+            for parent in parent_hrids {
+                directory
             .link_requirement(requirement.hrid(), &parent)
             .map_err(|error| match error {
                 LinkRequirementError::ParentNotFound(_) => McpError::resource_not_found(
@@ -420,20 +399,15 @@ pub(super) async fn create_requirement(
                     Some(json!({ "reason": cycle.to_string() })),
                 ),
             })?;
-    }
+            }
 
-    flush(&mut directory)?;
+            let hrid = requirement.hrid().clone();
+            let response = requirement_details(directory, &hrid, digits)?;
 
-    let hrid = requirement.hrid().clone();
-    let response = requirement_details(&directory, &hrid, digits)?;
-
-    drop(directory);
-
-    let summary = format!("Created requirement {}", response.hrid);
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "create_requirement response")?,
-    ))
+            let summary = format!("Created requirement {}", response.hrid);
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn update_requirement(
@@ -468,49 +442,44 @@ pub(super) async fn update_requirement(
             .collect()
     });
 
-    let mut directory = server.state.directory.write().await;
-    let digits = directory.config().digits();
+    server
+        .mutate(move |directory| {
+            let digits = directory.config().digits();
 
-    if directory.find_by_hrid(&hrid).is_none() {
-        return Err(McpError::resource_not_found(
-            "requirement not found",
-            Some(json!({ "hrid": params.hrid })),
-        ));
-    }
+            if directory.find_by_hrid(&hrid).is_none() {
+                return Err(McpError::resource_not_found(
+                    "requirement not found",
+                    Some(json!({ "hrid": params.hrid })),
+                ));
+            }
 
-    let changed = directory
-        .update_requirement(&hrid, params.title, params.body, tags)
-        .map_err(|error| {
-            McpError::internal_error(
-                "failed to update requirement",
-                Some(json!({ "reason": error.to_string() })),
-            )
-        })?;
+            let changed = directory
+                .update_requirement(&hrid, params.title, params.body, tags)
+                .map_err(|error| {
+                    McpError::internal_error(
+                        "failed to update requirement",
+                        Some(json!({ "reason": error.to_string() })),
+                    )
+                })?;
 
-    if changed {
-        flush(&mut directory)?;
-    }
+            let response = UpdateRequirementResponse {
+                changed,
+                requirement: requirement_details(directory, &hrid, digits)?,
+            };
 
-    let response = UpdateRequirementResponse {
-        changed,
-        requirement: requirement_details(&directory, &hrid, digits)?,
-    };
+            let summary = if changed {
+                format!(
+                    "Updated requirement {}; links from its children may now be suspect (see \
+                     review)",
+                    response.requirement.hrid
+                )
+            } else {
+                format!("No changes applied to {}", response.requirement.hrid)
+            };
 
-    drop(directory);
-
-    let summary = if changed {
-        format!(
-            "Updated requirement {}; links from its children may now be suspect (see review)",
-            response.requirement.hrid
-        )
-    } else {
-        format!("No changes applied to {}", response.requirement.hrid)
-    };
-
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "update_requirement response")?,
-    ))
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn link_requirement(
@@ -521,51 +490,47 @@ pub(super) async fn link_requirement(
     let child = ReqMcpServer::parse_hrid(&params.child)?;
     let parent = ReqMcpServer::parse_hrid(&params.parent)?;
 
-    let mut directory = server.state.directory.write().await;
-    let digits = directory.config().digits();
+    server
+        .mutate(move |directory| {
+            let digits = directory.config().digits();
 
-    let already_linked = directory.children_of(&parent).contains(&child);
+            let already_linked = directory.children_of(&parent).contains(&child);
 
-    directory
-        .link_requirement(&child, &parent)
-        .map_err(|error| match error {
-            LinkRequirementError::ChildNotFound(_) => McpError::resource_not_found(
-                "child requirement not found",
-                Some(json!({ "child": ReqMcpServer::format_hrid(&child, digits) })),
-            ),
-            LinkRequirementError::ParentNotFound(_) => McpError::resource_not_found(
-                "parent requirement not found",
-                Some(json!({ "parent": ReqMcpServer::format_hrid(&parent, digits) })),
-            ),
-            LinkRequirementError::WouldCreateCycle(cycle) => McpError::invalid_params(
-                "cannot create link: would form a cycle",
-                Some(json!({ "reason": cycle.to_string() })),
-            ),
-        })?;
+            directory
+                .link_requirement(&child, &parent)
+                .map_err(|error| match error {
+                    LinkRequirementError::ChildNotFound(_) => McpError::resource_not_found(
+                        "child requirement not found",
+                        Some(json!({ "child": ReqMcpServer::format_hrid(&child, digits) })),
+                    ),
+                    LinkRequirementError::ParentNotFound(_) => McpError::resource_not_found(
+                        "parent requirement not found",
+                        Some(json!({ "parent": ReqMcpServer::format_hrid(&parent, digits) })),
+                    ),
+                    LinkRequirementError::WouldCreateCycle(cycle) => McpError::invalid_params(
+                        "cannot create link: would form a cycle",
+                        Some(json!({ "reason": cycle.to_string() })),
+                    ),
+                })?;
 
-    flush(&mut directory)?;
+            let response = LinkRequirementResponse {
+                child: ReqMcpServer::format_hrid(&child, digits),
+                parent: ReqMcpServer::format_hrid(&parent, digits),
+                already_linked,
+            };
 
-    let response = LinkRequirementResponse {
-        child: ReqMcpServer::format_hrid(&child, digits),
-        parent: ReqMcpServer::format_hrid(&parent, digits),
-        already_linked,
-    };
+            let summary = if already_linked {
+                format!(
+                    "{} was already linked to {}; refreshed the stored parent fingerprint",
+                    response.child, response.parent
+                )
+            } else {
+                format!("Linked {} to parent {}", response.child, response.parent)
+            };
 
-    drop(directory);
-
-    let summary = if already_linked {
-        format!(
-            "{} was already linked to {}; refreshed the stored parent fingerprint",
-            response.child, response.parent
-        )
-    } else {
-        format!("Linked {} to parent {}", response.child, response.parent)
-    };
-
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "link_requirement response")?,
-    ))
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn unlink_requirement(
@@ -576,52 +541,48 @@ pub(super) async fn unlink_requirement(
     let child = ReqMcpServer::parse_hrid(&params.child)?;
     let parent = ReqMcpServer::parse_hrid(&params.parent)?;
 
-    let mut directory = server.state.directory.write().await;
-    let digits = directory.config().digits();
+    server
+        .mutate(move |directory| {
+            let digits = directory.config().digits();
 
-    if directory.find_by_hrid(&child).is_none() {
-        return Err(McpError::resource_not_found(
-            "child requirement not found",
-            Some(json!({ "child": ReqMcpServer::format_hrid(&child, digits) })),
-        ));
-    }
-    if directory.find_by_hrid(&parent).is_none() {
-        return Err(McpError::resource_not_found(
-            "parent requirement not found",
-            Some(json!({ "parent": ReqMcpServer::format_hrid(&parent, digits) })),
-        ));
-    }
+            if directory.find_by_hrid(&child).is_none() {
+                return Err(McpError::resource_not_found(
+                    "child requirement not found",
+                    Some(json!({ "child": ReqMcpServer::format_hrid(&child, digits) })),
+                ));
+            }
+            if directory.find_by_hrid(&parent).is_none() {
+                return Err(McpError::resource_not_found(
+                    "parent requirement not found",
+                    Some(json!({ "parent": ReqMcpServer::format_hrid(&parent, digits) })),
+                ));
+            }
 
-    directory
-        .unlink_requirement(&child, &parent)
-        .map_err(|error| {
-            McpError::invalid_params(
-                "link between child and parent does not exist",
-                Some(json!({
-                    "child": ReqMcpServer::format_hrid(&child, digits),
-                    "parent": ReqMcpServer::format_hrid(&parent, digits),
-                    "reason": error.to_string()
-                })),
-            )
-        })?;
+            directory
+                .unlink_requirement(&child, &parent)
+                .map_err(|error| {
+                    McpError::invalid_params(
+                        "link between child and parent does not exist",
+                        Some(json!({
+                            "child": ReqMcpServer::format_hrid(&child, digits),
+                            "parent": ReqMcpServer::format_hrid(&parent, digits),
+                            "reason": error.to_string()
+                        })),
+                    )
+                })?;
 
-    flush(&mut directory)?;
+            let response = UnlinkRequirementResponse {
+                child: ReqMcpServer::format_hrid(&child, digits),
+                parent: ReqMcpServer::format_hrid(&parent, digits),
+            };
 
-    let response = UnlinkRequirementResponse {
-        child: ReqMcpServer::format_hrid(&child, digits),
-        parent: ReqMcpServer::format_hrid(&parent, digits),
-    };
-
-    drop(directory);
-
-    let summary = format!(
-        "Unlinked {} from parent {}",
-        response.child, response.parent
-    );
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "unlink_requirement response")?,
-    ))
+            let summary = format!(
+                "Unlinked {} from parent {}",
+                response.child, response.parent
+            );
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn delete_requirement(
@@ -631,102 +592,99 @@ pub(super) async fn delete_requirement(
     let params = params.0;
     let hrid = ReqMcpServer::parse_hrid(&params.hrid)?;
 
-    let mut directory = server.state.directory.write().await;
-    let digits = directory.config().digits();
+    server
+        .mutate(move |directory| {
+            let digits = directory.config().digits();
 
-    if directory.find_by_hrid(&hrid).is_none() {
-        return Err(McpError::resource_not_found(
-            "requirement not found",
-            Some(json!({ "hrid": params.hrid })),
-        ));
-    }
+            if directory.find_by_hrid(&hrid).is_none() {
+                return Err(McpError::resource_not_found(
+                    "requirement not found",
+                    Some(json!({ "hrid": params.hrid })),
+                ));
+            }
 
-    let children = directory.children_of(&hrid);
+            let children = directory.children_of(&hrid);
 
-    if params.mode == DeleteMode::Refuse && !children.is_empty() {
-        return Err(McpError::invalid_params(
-            "requirement has children; use mode `orphan` to keep them or `cascade` to also delete \
-             orphaned descendants",
-            Some(json!({
-                "hrid": ReqMcpServer::format_hrid(&hrid, digits),
-                "children": children
+            if params.mode == DeleteMode::Refuse && !children.is_empty() {
+                return Err(McpError::invalid_params(
+                    "requirement has children; use mode `orphan` to keep them or `cascade` to \
+                     also delete orphaned descendants",
+                    Some(json!({
+                        "hrid": ReqMcpServer::format_hrid(&hrid, digits),
+                        "children": children
+                            .iter()
+                            .map(|child| ReqMcpServer::format_hrid(child, digits))
+                            .collect::<Vec<_>>()
+                    })),
+                ));
+            }
+
+            // What the delete will remove: just this requirement, or (for
+            // cascade) this requirement plus every descendant left without a
+            // parent.
+            let deleted = if params.mode == DeleteMode::Cascade {
+                directory.find_orphaned_descendants(&hrid)
+            } else {
+                vec![hrid.clone()]
+            };
+
+            // Children that survive the delete but lose a parent link.
+            let unlinked_children: Vec<String> = match params.mode {
+                DeleteMode::Refuse => Vec::new(),
+                DeleteMode::Orphan => children
                     .iter()
                     .map(|child| ReqMcpServer::format_hrid(child, digits))
-                    .collect::<Vec<_>>()
-            })),
-        ));
-    }
+                    .collect(),
+                DeleteMode::Cascade => {
+                    let deleted_set: BTreeSet<&requiem_core::Hrid> = deleted.iter().collect();
+                    let survivors: BTreeSet<String> = deleted
+                        .iter()
+                        .flat_map(|hrid| directory.children_of(hrid))
+                        .filter(|child| !deleted_set.contains(child))
+                        .map(|child| ReqMcpServer::format_hrid(&child, digits))
+                        .collect();
+                    survivors.into_iter().collect()
+                }
+            };
 
-    // What the delete will remove: just this requirement, or (for cascade)
-    // this requirement plus every descendant left without a parent.
-    let deleted = if params.mode == DeleteMode::Cascade {
-        directory.find_orphaned_descendants(&hrid)
-    } else {
-        vec![hrid.clone()]
-    };
+            if !params.dry_run {
+                let result = match params.mode {
+                    DeleteMode::Refuse => directory.delete_requirement(&hrid),
+                    DeleteMode::Orphan => directory.delete_and_orphan(&hrid),
+                    // Deleting via `delete_and_orphan` is order-independent:
+                    // edges to already-removed members are gone, and surviving
+                    // children are unlinked as their deleted parents go.
+                    DeleteMode::Cascade => deleted
+                        .iter()
+                        .try_for_each(|hrid| directory.delete_and_orphan(hrid)),
+                };
+                result.map_err(|error| {
+                    McpError::internal_error(
+                        "failed to delete requirement",
+                        Some(json!({ "reason": error.to_string() })),
+                    )
+                })?;
+            }
 
-    // Children that survive the delete but lose a parent link.
-    let unlinked_children: Vec<String> = match params.mode {
-        DeleteMode::Refuse => Vec::new(),
-        DeleteMode::Orphan => children
-            .iter()
-            .map(|child| ReqMcpServer::format_hrid(child, digits))
-            .collect(),
-        DeleteMode::Cascade => {
-            let deleted_set: BTreeSet<&requiem_core::Hrid> = deleted.iter().collect();
-            let survivors: BTreeSet<String> = deleted
-                .iter()
-                .flat_map(|hrid| directory.children_of(hrid))
-                .filter(|child| !deleted_set.contains(child))
-                .map(|child| ReqMcpServer::format_hrid(&child, digits))
-                .collect();
-            survivors.into_iter().collect()
-        }
-    };
+            let response = DeleteRequirementResponse {
+                mode: params.mode,
+                dry_run: params.dry_run,
+                deleted: deleted
+                    .iter()
+                    .map(|hrid| ReqMcpServer::format_hrid(hrid, digits))
+                    .collect(),
+                unlinked_children,
+            };
 
-    if !params.dry_run {
-        let result = match params.mode {
-            DeleteMode::Refuse => directory.delete_requirement(&hrid),
-            DeleteMode::Orphan => directory.delete_and_orphan(&hrid),
-            // Deleting via `delete_and_orphan` is order-independent: edges to
-            // already-removed members are gone, and surviving children are
-            // unlinked as their deleted parents go.
-            DeleteMode::Cascade => deleted
-                .iter()
-                .try_for_each(|hrid| directory.delete_and_orphan(hrid)),
-        };
-        result.map_err(|error| {
-            McpError::internal_error(
-                "failed to delete requirement",
-                Some(json!({ "reason": error.to_string() })),
-            )
-        })?;
+            let summary = if params.dry_run {
+                format!("Would delete {} requirement(s)", response.deleted.len())
+            } else {
+                format!("Deleted {} requirement(s)", response.deleted.len())
+            };
 
-        flush(&mut directory)?;
-    }
-
-    let response = DeleteRequirementResponse {
-        mode: params.mode,
-        dry_run: params.dry_run,
-        deleted: deleted
-            .iter()
-            .map(|hrid| ReqMcpServer::format_hrid(hrid, digits))
-            .collect(),
-        unlinked_children,
-    };
-
-    drop(directory);
-
-    let summary = if params.dry_run {
-        format!("Would delete {} requirement(s)", response.deleted.len())
-    } else {
-        format!("Deleted {} requirement(s)", response.deleted.len())
-    };
-
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "delete_requirement response")?,
-    ))
+            Ok((summary, response))
+        })
+        .await
 }
 
 #[allow(clippy::unused_async)]
@@ -738,56 +696,54 @@ pub(super) async fn review_requirement(
     let child = ReqMcpServer::parse_hrid(&params.child)?;
     let parent = ReqMcpServer::parse_hrid(&params.parent)?;
 
-    let mut directory = server.state.directory.write().await;
-    let digits = directory.config().digits();
+    server
+        .mutate(move |directory| {
+            let digits = directory.config().digits();
 
-    let result = directory
-        .accept_suspect_link(child.clone(), parent.clone())
-        .map_err(|error| match error {
-            requiem_core::storage::directory::AcceptSuspectLinkError::ChildNotFound(hrid) => {
-                McpError::resource_not_found(
-                    "child requirement not found",
-                    Some(json!({ "child": ReqMcpServer::format_hrid(&hrid, digits) })),
-                )
+            let result = directory
+                .accept_suspect_link(child.clone(), parent.clone())
+                .map_err(|error| match error {
+                    requiem_core::storage::directory::AcceptSuspectLinkError::ChildNotFound(
+                        hrid,
+                    ) => McpError::resource_not_found(
+                        "child requirement not found",
+                        Some(json!({ "child": ReqMcpServer::format_hrid(&hrid, digits) })),
+                    ),
+                    requiem_core::storage::directory::AcceptSuspectLinkError::ParentNotFound(_) => {
+                        McpError::resource_not_found(
+                            "parent requirement not found",
+                            Some(json!({ "parent": ReqMcpServer::format_hrid(&parent, digits) })),
+                        )
+                    }
+                    requiem_core::storage::directory::AcceptSuspectLinkError::LinkNotFound {
+                        child,
+                        parent,
+                    } => McpError::invalid_params(
+                        "link between child and parent does not exist",
+                        Some(json!({
+                            "child": ReqMcpServer::format_hrid(&child, digits),
+                            "parent": ReqMcpServer::format_hrid(&parent, digits)
+                        })),
+                    ),
+                })?;
+
+            let status = match result {
+                requiem_core::storage::directory::AcceptResult::Updated => "updated",
+                requiem_core::storage::directory::AcceptResult::AlreadyUpToDate => {
+                    "already_up_to_date"
+                }
             }
-            requiem_core::storage::directory::AcceptSuspectLinkError::ParentNotFound(_) => {
-                McpError::resource_not_found(
-                    "parent requirement not found",
-                    Some(json!({ "parent": ReqMcpServer::format_hrid(&parent, digits) })),
-                )
-            }
-            requiem_core::storage::directory::AcceptSuspectLinkError::LinkNotFound {
-                child,
-                parent,
-            } => McpError::invalid_params(
-                "link between child and parent does not exist",
-                Some(json!({
-                    "child": ReqMcpServer::format_hrid(&child, digits),
-                    "parent": ReqMcpServer::format_hrid(&parent, digits)
-                })),
-            ),
-        })?;
+            .to_string();
 
-    flush(&mut directory)?;
+            let response = ReviewRequirementResponse {
+                child: ReqMcpServer::format_hrid(&child, digits),
+                parent: ReqMcpServer::format_hrid(&parent, digits),
+                status,
+            };
 
-    let status = match result {
-        requiem_core::storage::directory::AcceptResult::Updated => "updated",
-        requiem_core::storage::directory::AcceptResult::AlreadyUpToDate => "already_up_to_date",
-    }
-    .to_string();
-
-    let response = ReviewRequirementResponse {
-        child: ReqMcpServer::format_hrid(&child, digits),
-        parent: ReqMcpServer::format_hrid(&parent, digits),
-        status,
-    };
-
-    drop(directory);
-
-    Ok(ReqMcpServer::success(
-        "Suspect link marked as reviewed",
-        ReqMcpServer::serialize(response, "review_requirement response")?,
-    ))
+            Ok(("Suspect link marked as reviewed".to_string(), response))
+        })
+        .await
 }
 
 #[cfg(test)]

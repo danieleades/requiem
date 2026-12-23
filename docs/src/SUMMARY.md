@@ -118,8 +118,6 @@
     - [CORE-USR-008: Directory Organization Flexibility](./requirements/CORE/USR/008.md)
     - [CORE-USR-012: Lowercase Namespace Support](./requirements/CORE/USR/012.md)
 - [MCP]()
-  - [DFT]()
-    - [MCP-DFT-002: MCP server does not reload on filesystem changes](./requirements/MCP/DFT/002.md)
   - [SPC]()
     - [MCP-SPC-001: Tool Description Standards](./requirements/MCP/SPC/001.md)
     - [MCP-SPC-002: Parameter Documentation Standards](./requirements/MCP/SPC/002.md)

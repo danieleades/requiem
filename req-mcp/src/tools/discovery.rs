@@ -84,39 +84,35 @@ pub struct RequirementDetails {
 pub(super) async fn list_requirement_kinds(
     server: &ReqMcpServer,
 ) -> Result<CallToolResult, McpError> {
-    let response: ListRequirementKindsResponse = {
-        let directory = server.state.directory.read().await;
-        let mut kinds: BTreeSet<String> = BTreeSet::new();
-        let metadata = directory.config().kind_metadata().clone();
+    server
+        .read(move |directory| {
+            let mut kinds: BTreeSet<String> = BTreeSet::new();
+            let metadata = directory.config().kind_metadata().clone();
 
-        // Include configured kinds (if any), those present in metadata, and
-        // those observed in requirements.
-        kinds.extend(directory.config().allowed_kinds().iter().cloned());
-        kinds.extend(metadata.keys().cloned());
-        for requirement in directory.requirements() {
-            kinds.insert(requirement.hrid.kind().to_string());
-        }
-        drop(directory);
+            // Include configured kinds (if any), those present in metadata, and
+            // those observed in requirements.
+            kinds.extend(directory.config().allowed_kinds().iter().cloned());
+            kinds.extend(metadata.keys().cloned());
+            for requirement in directory.requirements() {
+                kinds.insert(requirement.hrid.kind().to_string());
+            }
+            let kinds = kinds
+                .into_iter()
+                .map(|kind| {
+                    let meta = metadata.get(&kind);
+                    RequirementKind {
+                        kind,
+                        description: meta.and_then(|m| m.description.clone()),
+                    }
+                })
+                .collect();
 
-        let kinds = kinds
-            .into_iter()
-            .map(|kind| {
-                let meta = metadata.get(&kind);
-                RequirementKind {
-                    kind,
-                    description: meta.and_then(|m| m.description.clone()),
-                }
-            })
-            .collect();
+            let response = ListRequirementKindsResponse { kinds };
 
-        ListRequirementKindsResponse { kinds }
-    };
-
-    let summary = format!("Found {} requirement kinds", response.kinds.len());
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "list_requirement_kinds response")?,
-    ))
+            let summary = format!("Found {} requirement kinds", response.kinds.len());
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn list_requirements(
@@ -134,43 +130,45 @@ pub(super) async fn list_requirements(
     let filter_kind = params.kind.to_uppercase();
     let query = params.query.clone().map(|value| value.to_lowercase());
 
-    let response = {
-        let directory = server.state.directory.read().await;
-        let digits = directory.config().digits();
-        let results = directory
-            .requirements()
-            .filter(|view| view.hrid.kind() == filter_kind)
-            .filter(|view| {
-                query.as_ref().is_none_or(|query| {
-                    view.title.to_lowercase().contains(query)
-                        || view.body.to_lowercase().contains(query)
+    server
+        .read(move |directory| {
+            let digits = directory.config().digits();
+            let mut matches: Vec<_> = directory
+                .requirements()
+                .filter(|view| view.hrid.kind() == filter_kind)
+                .filter(|view| {
+                    query.as_ref().is_none_or(|query| {
+                        view.title.to_lowercase().contains(query)
+                            || view.body.to_lowercase().contains(query)
+                    })
                 })
-            })
-            .map(|view| RequirementSummary {
-                hrid: ReqMcpServer::format_hrid(view.hrid, digits),
-                title: view.title.to_string(),
-            })
-            .collect();
+                .collect();
+            // The store iterates in a different order after every reload.
+            matches.sort_by_key(|view| view.hrid);
 
-        drop(directory);
+            let results = matches
+                .into_iter()
+                .map(|view| RequirementSummary {
+                    hrid: ReqMcpServer::format_hrid(view.hrid, digits),
+                    title: view.title.to_string(),
+                })
+                .collect();
 
-        ListRequirementsResponse {
-            kind: filter_kind.clone(),
-            query: params.query,
-            results,
-        }
-    };
+            let response = ListRequirementsResponse {
+                kind: filter_kind.clone(),
+                query: params.query,
+                results,
+            };
 
-    let summary = format!(
-        "Found {} requirements of kind {}",
-        response.results.len(),
-        response.kind
-    );
+            let summary = format!(
+                "Found {} requirements of kind {}",
+                response.results.len(),
+                response.kind
+            );
 
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "list_requirements response")?,
-    ))
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn get_requirement(
@@ -179,44 +177,42 @@ pub(super) async fn get_requirement(
 ) -> Result<CallToolResult, McpError> {
     let hrid = ReqMcpServer::parse_hrid(&params.0.hrid)?;
 
-    let directory = server.state.directory.read().await;
-    let digits = directory.config().digits();
-    let Some(view) = directory.find_by_hrid(&hrid) else {
-        return Err(McpError::resource_not_found(
-            "requirement not found",
-            Some(json!({ "hrid": params.0.hrid })),
-        ));
-    };
+    server
+        .read(move |directory| {
+            let digits = directory.config().digits();
+            let Some(view) = directory.find_by_hrid(&hrid) else {
+                return Err(McpError::resource_not_found(
+                    "requirement not found",
+                    Some(json!({ "hrid": params.0.hrid })),
+                ));
+            };
 
-    let view_title = view.title.to_string();
-    let view_body = view.body.to_string();
-    let view_tags: Vec<String> = view.tags.iter().cloned().collect();
-    let parents: Vec<String> = view
-        .parents
-        .iter()
-        .map(|(_, parent)| ReqMcpServer::format_hrid(&parent.hrid, digits))
-        .collect();
+            let view_title = view.title.to_string();
+            let view_body = view.body.to_string();
+            let view_tags: Vec<String> = view.tags.iter().cloned().collect();
+            let parents: Vec<String> = view
+                .parents
+                .iter()
+                .map(|(_, parent)| ReqMcpServer::format_hrid(&parent.hrid, digits))
+                .collect();
 
-    let children: Vec<String> = directory
-        .children_of(&hrid)
-        .iter()
-        .map(|child| ReqMcpServer::format_hrid(child, digits))
-        .collect();
+            let children: Vec<String> = directory
+                .children_of(&hrid)
+                .iter()
+                .map(|child| ReqMcpServer::format_hrid(child, digits))
+                .collect();
 
-    drop(directory);
+            let response = RequirementDetails {
+                hrid: ReqMcpServer::format_hrid(&hrid, digits),
+                title: view_title,
+                body: view_body,
+                tags: view_tags,
+                parents,
+                children,
+            };
 
-    let response = RequirementDetails {
-        hrid: ReqMcpServer::format_hrid(&hrid, digits),
-        title: view_title,
-        body: view_body,
-        tags: view_tags,
-        parents,
-        children,
-    };
-
-    let summary = format!("Fetched requirement {}", response.hrid);
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "get_requirement response")?,
-    ))
+            let summary = format!("Fetched requirement {}", response.hrid);
+            Ok((summary, response))
+        })
+        .await
 }
