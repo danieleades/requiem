@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::Tree;
+use super::{CycleError, Tree};
 use crate::domain::Hrid;
 
 /// Vertex coloring state for cycle detection using the three-color DFS
@@ -174,24 +174,22 @@ impl Tree {
         &self,
         child_uuid: Uuid,
         parent_uuid: Uuid,
-    ) -> anyhow::Result<()> {
+    ) -> Result<(), CycleError> {
         // If the parent can reach the child in the graph, then child -> parent
         // would create a cycle
         if self.can_reach(parent_uuid, child_uuid) {
             // Find the cycle path for error reporting
-            let cycle_path = self.find_cycle_path(parent_uuid, child_uuid);
-            let cycle_str = cycle_path
+            let path = self
+                .find_cycle_path(parent_uuid, child_uuid)
                 .iter()
-                .filter_map(|&uuid| self.hrids.get(&uuid).map(|h| format!("{}", h.display(3))))
-                .collect::<Vec<_>>()
-                .join(" → ");
+                .filter_map(|uuid| self.hrids.get(uuid).cloned())
+                .collect();
 
-            let child_hrid = self.hrids.get(&child_uuid).map_or_else(
-                || format!("(UUID: {child_uuid})"),
-                |h| format!("{}", h.display(3)),
-            );
-
-            anyhow::bail!("Cannot create link: would form a cycle: {cycle_str} → {child_hrid}");
+            return Err(CycleError {
+                child_uuid,
+                child_hrid: self.hrids.get(&child_uuid).cloned(),
+                path,
+            });
         }
         Ok(())
     }

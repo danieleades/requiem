@@ -1,6 +1,6 @@
 //! Drift detection, suspect-link review, and repair.
 
-use std::path::PathBuf;
+use std::{io, path::PathBuf};
 
 use super::Directory;
 use crate::domain::{requirement::LoadError, Hrid};
@@ -60,6 +60,39 @@ impl std::error::Error for AcceptSuspectLinkError {
     }
 }
 
+/// Error type for moving requirements to their canonical locations.
+#[derive(Debug, thiserror::Error)]
+pub enum SyncPathsError {
+    /// The directory that should contain the requirement could not be created.
+    #[error("Failed to create directory {}: {source}", .path.display())]
+    CreateDirectory {
+        /// The directory that could not be created.
+        path: PathBuf,
+        /// The underlying IO error.
+        source: io::Error,
+    },
+
+    /// A requirement file could not be moved.
+    #[error(
+        "Failed to move {} from {} to {}: {source}",
+        .hrid.display(*.digits),
+        .from.display(),
+        .to.display()
+    )]
+    Move {
+        /// The HRID of the requirement being moved.
+        hrid: Hrid,
+        /// The current path of the requirement.
+        from: PathBuf,
+        /// The canonical path of the requirement.
+        to: PathBuf,
+        /// The configured number of digits, used to display the HRID.
+        digits: usize,
+        /// The underlying IO error.
+        source: io::Error,
+    },
+}
+
 impl Directory {
     /// Check which requirements have stale parent HRIDs without modifying them.
     ///
@@ -102,8 +135,9 @@ impl Directory {
     ///
     /// # Errors
     ///
-    /// Returns an error if any files cannot be moved.
-    pub fn sync_paths(&mut self) -> anyhow::Result<Vec<(Hrid, PathBuf, PathBuf)>> {
+    /// Returns an error if a target directory cannot be created or a file
+    /// cannot be moved.
+    pub fn sync_paths(&mut self) -> Result<Vec<(Hrid, PathBuf, PathBuf)>, SyncPathsError> {
         let misplaced = self.check_path_drift();
 
         if misplaced.is_empty() {
@@ -115,18 +149,23 @@ impl Directory {
         for (hrid, current_path, canonical_path) in misplaced {
             // Create parent directory if it doesn't exist
             if let Some(parent) = canonical_path.parent() {
-                std::fs::create_dir_all(parent)?;
+                std::fs::create_dir_all(parent).map_err(|source| {
+                    SyncPathsError::CreateDirectory {
+                        path: parent.to_path_buf(),
+                        source,
+                    }
+                })?;
             }
 
             // Move the file
-            std::fs::rename(&current_path, &canonical_path).map_err(|e| {
-                anyhow::anyhow!(
-                    "Failed to move {} from {} to {}: {}",
-                    hrid.display(self.config.digits()),
-                    current_path.display(),
-                    canonical_path.display(),
-                    e
-                )
+            std::fs::rename(&current_path, &canonical_path).map_err(|source| {
+                SyncPathsError::Move {
+                    hrid: hrid.clone(),
+                    from: current_path.clone(),
+                    to: canonical_path.clone(),
+                    digits: self.config.digits(),
+                    source,
+                }
             })?;
 
             // Update the paths map
@@ -316,5 +355,25 @@ mod tests {
         let (_, parent_ref) = updated.parents().next().unwrap();
 
         assert_eq!(&parent_ref.hrid, parent.hrid());
+    }
+    #[test]
+    fn sync_paths_reports_failed_move() {
+        use std::error::Error as _;
+
+        let (_tmp, mut dir) = setup_temp_directory();
+        let req = dir.add_requirement("REQ", String::new()).unwrap();
+        let canonical = dir.canonical_path_for(req.hrid());
+        // Record a source path that does not exist on disk.
+        let missing = dir.root.join("missing.md");
+        dir.paths.insert(req.uuid(), missing.clone());
+
+        let error = dir.sync_paths().unwrap_err();
+        assert!(error.source().is_some());
+        let SyncPathsError::Move { hrid, from, to, .. } = error else {
+            panic!("Expected Move error, got: {error:?}");
+        };
+        assert_eq!(&hrid, req.hrid());
+        assert_eq!(from, missing);
+        assert_eq!(to, canonical);
     }
 }

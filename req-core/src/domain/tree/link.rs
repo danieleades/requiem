@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{EdgeData, LinkError, LinkRequirementError, Tree};
+use super::{EdgeData, LinkError, LinkRequirementError, RenameError, Tree, UnlinkRequirementError};
 use crate::domain::Hrid;
 
 /// Result of linking two requirements together.
@@ -48,8 +48,7 @@ impl Tree {
         };
 
         // Check if this link would create a cycle
-        self.check_would_create_cycle(child_uuid, parent_uuid)
-            .map_err(|e| LinkRequirementError::WouldCreateCycle(e.to_string()))?;
+        self.check_would_create_cycle(child_uuid, parent_uuid)?;
 
         let already_linked = self.graph.contains_edge(child_uuid, parent_uuid);
 
@@ -81,24 +80,29 @@ impl Tree {
     /// Returns an error when:
     /// - Either HRID does not exist in the tree
     /// - The link between child and parent does not exist
-    pub fn unlink_requirement(&mut self, child: &Hrid, parent: &Hrid) -> anyhow::Result<Uuid> {
-        let child_uuid =
-            self.hrid_to_uuid.get(child).copied().ok_or_else(|| {
-                anyhow::anyhow!("Child requirement {} not found", child.display(3))
-            })?;
+    pub fn unlink_requirement(
+        &mut self,
+        child: &Hrid,
+        parent: &Hrid,
+    ) -> Result<Uuid, UnlinkRequirementError> {
+        let child_uuid = self
+            .hrid_to_uuid
+            .get(child)
+            .copied()
+            .ok_or_else(|| UnlinkRequirementError::ChildNotFound(child.clone()))?;
 
-        let parent_uuid =
-            self.hrid_to_uuid.get(parent).copied().ok_or_else(|| {
-                anyhow::anyhow!("Parent requirement {} not found", parent.display(3))
-            })?;
+        let parent_uuid = self
+            .hrid_to_uuid
+            .get(parent)
+            .copied()
+            .ok_or_else(|| UnlinkRequirementError::ParentNotFound(parent.clone()))?;
 
         // Check if the edge exists
         if !self.graph.contains_edge(child_uuid, parent_uuid) {
-            anyhow::bail!(
-                "No link exists between {} and {}",
-                child.display(3),
-                parent.display(3)
-            );
+            return Err(UnlinkRequirementError::LinkNotFound {
+                child: child.clone(),
+                parent: parent.clone(),
+            });
         }
 
         // Remove the edge
@@ -123,25 +127,21 @@ impl Tree {
     /// Returns an error when:
     /// - The old HRID does not exist
     /// - The new HRID already exists
-    /// - The new HRID is invalid for the current configuration
     pub fn rename_requirement(
         &mut self,
         old_hrid: &Hrid,
         new_hrid: &Hrid,
-    ) -> anyhow::Result<(Uuid, Vec<Uuid>)> {
+    ) -> Result<(Uuid, Vec<Uuid>), RenameError> {
         // Check old HRID exists
         let uuid = self
             .hrid_to_uuid
             .get(old_hrid)
             .copied()
-            .ok_or_else(|| anyhow::anyhow!("Requirement {} not found", old_hrid.display(3)))?;
+            .ok_or_else(|| RenameError::NotFound(old_hrid.clone()))?;
 
         // Check new HRID doesn't exist
         if self.hrid_to_uuid.contains_key(new_hrid) {
-            anyhow::bail!(
-                "Cannot rename to {}: HRID already exists",
-                new_hrid.display(3)
-            );
+            return Err(RenameError::HridExists(new_hrid.clone()));
         }
 
         // Update HRID mappings
@@ -213,7 +213,7 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::Requirement;
+    use crate::domain::{RemoveRequirementError, Requirement};
 
     #[test]
     fn test_upsert_parent_link_errors_on_missing_parent() {
@@ -324,5 +324,83 @@ mod tests {
         let parents = tree.parents(child_uuid);
         assert_eq!(parents.len(), 1, "Child should have one parent");
         assert_eq!(parents[0].0, parent_uuid, "Parent UUID should match");
+    }
+    /// A tree holding `USR-001` linked to parent `SYS-001`.
+    fn linked_tree() -> (Tree, Hrid, Hrid) {
+        let child: Hrid = "USR-001".parse().unwrap();
+        let parent: Hrid = "SYS-001".parse().unwrap();
+        let mut tree = Tree::default();
+        for hrid in [&child, &parent] {
+            tree.insert(Requirement::new(hrid.clone(), String::new(), String::new()))
+                .unwrap();
+        }
+        tree.link_requirement(&child, &parent).unwrap();
+        (tree, child, parent)
+    }
+
+    #[test]
+    fn link_requirement_reports_cycle_path() {
+        let (mut tree, child, parent) = linked_tree();
+
+        let error = tree.link_requirement(&parent, &child).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Cannot create link: would form a cycle: USR-001 → SYS-001 → SYS-001"
+        );
+        let LinkRequirementError::WouldCreateCycle(cycle) = error else {
+            panic!("Expected WouldCreateCycle error, got: {error:?}");
+        };
+        assert_eq!(cycle.child_hrid.as_ref(), Some(&parent));
+        assert_eq!(cycle.path, [child, parent]);
+    }
+
+    #[test]
+    fn unlink_requirement_errors() {
+        let (mut tree, child, parent) = linked_tree();
+        let missing: Hrid = "USR-999".parse().unwrap();
+
+        let error = tree.unlink_requirement(&missing, &parent).unwrap_err();
+        assert_eq!(error.to_string(), "Child requirement USR-999 not found");
+        assert!(matches!(error, UnlinkRequirementError::ChildNotFound(hrid) if hrid == missing));
+
+        let error = tree.unlink_requirement(&child, &missing).unwrap_err();
+        assert_eq!(error.to_string(), "Parent requirement USR-999 not found");
+        assert!(matches!(error, UnlinkRequirementError::ParentNotFound(hrid) if hrid == missing));
+
+        tree.unlink_requirement(&child, &parent).unwrap();
+        let error = tree.unlink_requirement(&child, &parent).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "No link exists between USR-001 and SYS-001"
+        );
+        assert!(matches!(
+            error,
+            UnlinkRequirementError::LinkNotFound { child: c, parent: p } if c == child && p == parent
+        ));
+    }
+
+    #[test]
+    fn rename_requirement_errors() {
+        let (mut tree, child, parent) = linked_tree();
+        let missing: Hrid = "USR-999".parse().unwrap();
+
+        let error = tree.rename_requirement(&missing, &child).unwrap_err();
+        assert_eq!(error.to_string(), "Requirement USR-999 not found");
+        assert!(matches!(error, RenameError::NotFound(hrid) if hrid == missing));
+
+        let error = tree.rename_requirement(&child, &parent).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Cannot rename to SYS-001: HRID already exists"
+        );
+        assert!(matches!(error, RenameError::HridExists(hrid) if hrid == parent));
+    }
+
+    #[test]
+    fn remove_requirement_errors_on_unknown_uuid() {
+        let mut tree = Tree::default();
+        let missing = Uuid::new_v4();
+        let error = tree.remove_requirement(missing).unwrap_err();
+        assert!(matches!(error, RemoveRequirementError::NotFound(uuid) if uuid == missing));
     }
 }

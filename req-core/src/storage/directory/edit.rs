@@ -9,7 +9,8 @@ use super::Directory;
 use crate::{
     domain::{
         hrid::{KindString, NamespaceSegment},
-        Hrid, LinkRequirementError, RequirementView,
+        Hrid, LinkRequirementError, RemoveRequirementError, RenameError, RequirementView,
+        UnlinkRequirementError,
     },
     storage::markdown::trim_empty_lines,
     Requirement,
@@ -34,6 +35,97 @@ pub enum AddRequirementError {
         /// The list of allowed kinds.
         allowed_kinds: String,
     },
+}
+
+/// Error type for updating the content of a requirement.
+#[derive(Debug, thiserror::Error)]
+pub enum UpdateRequirementError {
+    /// The requirement was not found.
+    #[error("Requirement {} not found", .hrid.display(*.digits))]
+    NotFound {
+        /// The HRID that was looked up.
+        hrid: Hrid,
+        /// The configured number of digits, used to display the HRID.
+        digits: usize,
+    },
+
+    /// The new title spans multiple lines, which the heading cannot store.
+    #[error("Title must be a single line")]
+    MultilineTitle,
+}
+
+/// Error type for deleting requirements.
+#[derive(Debug, thiserror::Error)]
+pub enum DeleteRequirementError {
+    /// The requirement was not found.
+    #[error("Requirement {} not found", .hrid.display(*.digits))]
+    NotFound {
+        /// The HRID that was looked up.
+        hrid: Hrid,
+        /// The configured number of digits, used to display the HRID.
+        digits: usize,
+    },
+
+    /// The requirement still has children, so it cannot be deleted without
+    /// orphaning them.
+    #[error(
+        "Cannot delete {}: requirement has {child_count} children",
+        .hrid.display(*.digits)
+    )]
+    HasChildren {
+        /// The HRID of the requirement that was not deleted.
+        hrid: Hrid,
+        /// The number of children the requirement has.
+        child_count: usize,
+        /// The configured number of digits, used to display the HRID.
+        digits: usize,
+    },
+
+    /// The requirement could not be removed from the tree.
+    #[error(transparent)]
+    Remove(#[from] RemoveRequirementError),
+}
+
+/// Error type for renaming requirements.
+#[derive(Debug, thiserror::Error)]
+pub enum RenameRequirementError {
+    /// The kind of the new HRID is not in the allowed kinds list.
+    #[error("Kind '{kind}' is not allowed by configuration")]
+    DisallowedKind {
+        /// The kind that was rejected.
+        kind: String,
+    },
+
+    /// The HRID could not be changed in the tree.
+    #[error(transparent)]
+    Rename(#[from] RenameError),
+}
+
+/// Error type for moving requirements to a new path.
+#[derive(Debug, thiserror::Error)]
+pub enum MoveRequirementError {
+    /// The requirement was not found.
+    #[error("Requirement {} not found", .hrid.display(*.digits))]
+    NotFound {
+        /// The HRID that was looked up.
+        hrid: Hrid,
+        /// The configured number of digits, used to display the HRID.
+        digits: usize,
+    },
+
+    /// The new path does not correspond to a valid HRID.
+    #[error("Failed to parse HRID from path: {reason}")]
+    InvalidPath {
+        /// The path that was rejected.
+        path: PathBuf,
+        /// Why no HRID could be derived, as reported by
+        /// [`hrid_from_path`](crate::hrid_from_path).
+        reason: String,
+    },
+
+    /// The HRID derived from the new path could not be applied in the tree.
+    #[error(transparent)]
+    Rename(#[from] RenameError),
 }
 
 impl Directory {
@@ -155,20 +247,20 @@ impl Directory {
         title: Option<String>,
         body: Option<String>,
         tags: Option<BTreeSet<String>>,
-    ) -> anyhow::Result<bool> {
+    ) -> Result<bool, UpdateRequirementError> {
         let title = title.map(|title| title.trim().to_string());
         if let Some(title) = &title {
             if title.contains(['\n', '\r']) {
-                anyhow::bail!("Title must be a single line");
+                return Err(UpdateRequirementError::MultilineTitle);
             }
         }
         let body = body.map(|body| trim_empty_lines(&body));
 
         let Some(view) = self.tree.find_by_hrid(hrid) else {
-            anyhow::bail!(
-                "Requirement {} not found",
-                hrid.display(self.config.digits())
-            );
+            return Err(UpdateRequirementError::NotFound {
+                hrid: hrid.clone(),
+                digits: self.config.digits(),
+            });
         };
         let uuid = *view.uuid;
 
@@ -176,10 +268,10 @@ impl Directory {
             .tree
             .update_requirement_content(uuid, title, body, tags)
         else {
-            anyhow::bail!(
-                "Requirement {} not found",
-                hrid.display(self.config.digits())
-            );
+            return Err(UpdateRequirementError::NotFound {
+                hrid: hrid.clone(),
+                digits: self.config.digits(),
+            });
         };
 
         if changed {
@@ -229,7 +321,11 @@ impl Directory {
     ///
     /// - either the child or parent requirement does not exist
     /// - the link between child and parent does not exist
-    pub fn unlink_requirement(&mut self, child: &Hrid, parent: &Hrid) -> anyhow::Result<()> {
+    pub fn unlink_requirement(
+        &mut self,
+        child: &Hrid,
+        parent: &Hrid,
+    ) -> Result<(), UnlinkRequirementError> {
         let child_uuid = self.tree.unlink_requirement(child, parent)?;
         self.mark_dirty(child_uuid);
 
@@ -251,23 +347,23 @@ impl Directory {
     ///
     /// # Errors
     ///
-    /// Returns an error if the requirement has children.
-    pub fn delete_requirement(&mut self, hrid: &Hrid) -> anyhow::Result<()> {
+    /// Returns an error if the requirement does not exist or has children.
+    pub fn delete_requirement(&mut self, hrid: &Hrid) -> Result<(), DeleteRequirementError> {
         // Find the requirement
         let Some(view) = self.tree.find_by_hrid(hrid) else {
-            anyhow::bail!(
-                "Requirement {} not found",
-                hrid.display(self.config.digits())
-            );
+            return Err(DeleteRequirementError::NotFound {
+                hrid: hrid.clone(),
+                digits: self.config.digits(),
+            });
         };
 
         // Check if it has children
         if !view.children.is_empty() {
-            anyhow::bail!(
-                "Cannot delete {}: requirement has {} children",
-                hrid.display(self.config.digits()),
-                view.children.len()
-            );
+            return Err(DeleteRequirementError::HasChildren {
+                hrid: hrid.clone(),
+                child_count: view.children.len(),
+                digits: self.config.digits(),
+            });
         }
 
         let uuid = *view.uuid;
@@ -292,13 +388,13 @@ impl Directory {
     /// # Errors
     ///
     /// Returns an error if the requirement doesn't exist.
-    pub fn delete_and_orphan(&mut self, hrid: &Hrid) -> anyhow::Result<()> {
+    pub fn delete_and_orphan(&mut self, hrid: &Hrid) -> Result<(), DeleteRequirementError> {
         // Find the requirement
         let Some(view) = self.tree.find_by_hrid(hrid) else {
-            anyhow::bail!(
-                "Requirement {} not found",
-                hrid.display(self.config.digits())
-            );
+            return Err(DeleteRequirementError::NotFound {
+                hrid: hrid.clone(),
+                digits: self.config.digits(),
+            });
         };
 
         let uuid = *view.uuid;
@@ -401,10 +497,12 @@ impl Directory {
         &mut self,
         old_hrid: &Hrid,
         new_hrid: &Hrid,
-    ) -> anyhow::Result<Vec<Hrid>> {
+    ) -> Result<Vec<Hrid>, RenameRequirementError> {
         // Check kind is allowed
         if !self.config.is_kind_allowed(new_hrid.kind()) {
-            anyhow::bail!("Kind '{}' is not allowed by configuration", new_hrid.kind());
+            return Err(RenameRequirementError::DisallowedKind {
+                kind: new_hrid.kind().to_string(),
+            });
         }
 
         // Perform rename in tree (this updates all parent references)
@@ -448,27 +546,31 @@ impl Directory {
     ///
     /// Returns an error when:
     /// - The HRID doesn't exist
+    /// - The new path does not correspond to a valid HRID
     /// - The new path would create an HRID conflict
-    /// - The new HRID kind is not allowed
     pub fn move_requirement(
         &mut self,
         hrid: &Hrid,
         new_path: PathBuf,
-    ) -> anyhow::Result<Option<Vec<Hrid>>> {
+    ) -> Result<Option<Vec<Hrid>>, MoveRequirementError> {
         use crate::storage::path_parser::hrid_from_path;
 
         // Find the requirement
         let Some(view) = self.tree.find_by_hrid(hrid) else {
-            anyhow::bail!(
-                "Requirement {} not found",
-                hrid.display(self.config.digits())
-            );
+            return Err(MoveRequirementError::NotFound {
+                hrid: hrid.clone(),
+                digits: self.config.digits(),
+            });
         };
         let uuid = *view.uuid;
 
         // Extract HRID from new path
-        let new_hrid = hrid_from_path(&new_path, &self.root, &self.config)
-            .map_err(|e| anyhow::anyhow!("Failed to parse HRID from path: {e}"))?;
+        let new_hrid = hrid_from_path(&new_path, &self.root, &self.config).map_err(|reason| {
+            MoveRequirementError::InvalidPath {
+                path: new_path.clone(),
+                reason,
+            }
+        })?;
 
         // Check if HRID changed
         let children_updated = if &new_hrid == hrid {
@@ -807,14 +909,15 @@ mod tests {
             .add_requirement("REQ", "# Title\n\nBody".to_string())
             .unwrap();
 
-        assert!(dir
+        let error = dir
             .update_requirement(
                 req.hrid(),
                 Some("Line one\nLine two".to_string()),
                 None,
-                None
+                None,
             )
-            .is_err());
+            .unwrap_err();
+        assert!(matches!(error, UpdateRequirementError::MultilineTitle));
     }
 
     #[test]
@@ -849,9 +952,108 @@ mod tests {
     fn update_requirement_unknown_hrid_errors() {
         let (_tmp, mut dir) = setup_temp_directory();
         let missing: Hrid = "REQ-999".parse().unwrap();
-        assert!(dir
+        let error = dir
             .update_requirement(&missing, Some("Title".to_string()), None, None)
-            .is_err());
+            .unwrap_err();
+        assert!(matches!(error, UpdateRequirementError::NotFound { hrid, .. } if hrid == missing));
+    }
+
+    fn setup_directory_with_config(setting: &str) -> (tempfile::TempDir, Directory) {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join(".req")).unwrap();
+        std::fs::write(
+            tmp.path().join(".req/config.toml"),
+            format!("_version = \"1\"\n{setting}\n"),
+        )
+        .unwrap();
+        let dir = Directory::new(tmp.path().to_path_buf()).unwrap();
+        (tmp, dir)
+    }
+
+    #[test]
+    fn delete_requirement_errors() {
+        let (_tmp, mut dir) = setup_directory_with_config("digits = 4");
+        let parent = dir.add_requirement("SYS", "# Parent".to_string()).unwrap();
+        let child = dir.add_requirement("USR", "# Child".to_string()).unwrap();
+        dir.link_requirement(child.hrid(), parent.hrid()).unwrap();
+
+        // Messages use the configured digits, not a hardcoded width.
+        let error = dir.delete_requirement(parent.hrid()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Cannot delete SYS-0001: requirement has 1 children"
+        );
+        assert!(matches!(
+            error,
+            DeleteRequirementError::HasChildren { child_count: 1, .. }
+        ));
+
+        let missing: Hrid = "REQ-999".parse().unwrap();
+        for result in [
+            dir.delete_requirement(&missing),
+            dir.delete_and_orphan(&missing),
+        ] {
+            let error = result.unwrap_err();
+            assert_eq!(error.to_string(), "Requirement REQ-0999 not found");
+            assert!(matches!(error, DeleteRequirementError::NotFound { .. }));
+        }
+    }
+
+    #[test]
+    fn rename_requirement_errors() {
+        let (_tmp, mut dir) = setup_directory_with_config("allowed_kinds = [\"USR\"]");
+        let first = dir.add_requirement("USR", "# A".to_string()).unwrap();
+        let second = dir.add_requirement("USR", "# B".to_string()).unwrap();
+
+        let error = dir
+            .rename_requirement(first.hrid(), &"SYS-001".parse().unwrap())
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Kind 'SYS' is not allowed by configuration"
+        );
+        assert!(matches!(error, RenameRequirementError::DisallowedKind { kind } if kind == "SYS"));
+
+        let error = dir
+            .rename_requirement(first.hrid(), second.hrid())
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            RenameRequirementError::Rename(RenameError::HridExists(hrid)) if &hrid == second.hrid()
+        ));
+    }
+
+    #[test]
+    fn move_requirement_errors() {
+        let (_tmp, mut dir) = setup_temp_directory();
+        let first = dir.add_requirement("USR", "# A".to_string()).unwrap();
+        let second = dir.add_requirement("USR", "# B".to_string()).unwrap();
+
+        let missing: Hrid = "REQ-999".parse().unwrap();
+        let error = dir
+            .move_requirement(&missing, dir.root.join("REQ-001.md"))
+            .unwrap_err();
+        assert!(matches!(error, MoveRequirementError::NotFound { hrid, .. } if hrid == missing));
+
+        let bad_path = dir.root.join("nonsense.md");
+        let error = dir
+            .move_requirement(first.hrid(), bad_path.clone())
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Failed to parse HRID from path: Invalid HRID format: nonsense"
+        );
+        assert!(
+            matches!(error, MoveRequirementError::InvalidPath { path, .. } if path == bad_path)
+        );
+
+        let error = dir
+            .move_requirement(first.hrid(), dir.canonical_path_for(second.hrid()))
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            MoveRequirementError::Rename(RenameError::HridExists(hrid)) if &hrid == second.hrid()
+        ));
     }
 
     #[test]
