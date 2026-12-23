@@ -53,7 +53,13 @@ impl MarkdownRequirement {
         writer.write_all(result.as_bytes())
     }
 
-    pub(crate) fn read<R: BufRead>(reader: &mut R) -> Result<Self, LoadError> {
+    /// Reads a requirement from its markdown representation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the content cannot be read, or is not a valid
+    /// requirement.
+    pub fn read<R: BufRead>(reader: &mut R) -> Result<Self, LoadError> {
         let mut lines = reader.lines();
 
         // Ensure frontmatter starts correctly

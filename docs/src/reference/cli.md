@@ -51,7 +51,7 @@ req --root ./docs/src/requirements create USR --title "Example"
 req status [--output table|json] [--quiet]
 ```
 
-Shows counts by kind plus suspect-link and path-drift totals. Exits with code `2` when suspect links or path issues exist (CI-friendly).
+Shows counts by kind plus suspect-link and path-drift totals. The `Δ` column (`delta` in JSON) is the change in each count since the latest git commit, or `–` (`null` in JSON) if there is no commit to compare with. Exits with code `2` when suspect links or path issues exist (CI-friendly).
 
 ### create
 

@@ -8,6 +8,8 @@ use tracing::instrument;
 
 use super::terminal::{is_narrow, Colorize};
 
+mod baseline;
+
 #[derive(Debug, Parser, Default)]
 #[command(about = "Show requirement counts and suspect link totals")]
 pub struct Command {
@@ -27,6 +29,78 @@ enum OutputFormat {
     Json,
 }
 
+/// The figures reported by `req status`.
+struct Summary {
+    kinds: Vec<KindSummary>,
+    total: usize,
+    /// Change in the total since the latest commit, if there is a baseline.
+    total_delta: Option<i64>,
+    suspect_count: usize,
+    path_issues: usize,
+}
+
+struct KindSummary {
+    kind: String,
+    count: usize,
+    /// Change since the latest commit, if there is a baseline.
+    delta: Option<i64>,
+}
+
+impl Summary {
+    fn new(
+        mut counts: BTreeMap<String, usize>,
+        baseline: Option<&BTreeMap<String, usize>>,
+        suspect_count: usize,
+        path_issues: usize,
+    ) -> Self {
+        // Report kinds that have lost all their requirements since the
+        // baseline.
+        for kind in baseline.into_iter().flat_map(BTreeMap::keys) {
+            counts.entry(kind.clone()).or_insert(0);
+        }
+
+        let total = counts.values().sum();
+        let total_delta = baseline.map(|baseline| delta(total, baseline.values().sum()));
+        let kinds = counts
+            .into_iter()
+            .map(|(kind, count)| KindSummary {
+                delta: baseline
+                    .map(|baseline| delta(count, baseline.get(&kind).copied().unwrap_or(0))),
+                kind,
+                count,
+            })
+            .collect();
+
+        Self {
+            kinds,
+            total,
+            total_delta,
+            suspect_count,
+            path_issues,
+        }
+    }
+}
+
+/// The signed change from `before` to `now`.
+fn delta(now: usize, before: usize) -> i64 {
+    let magnitude = i64::try_from(now.abs_diff(before)).unwrap_or(i64::MAX);
+    if now < before {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
+/// Formats a delta for display, with `–` standing for an unknown one.
+fn format_delta(delta: Option<i64>) -> String {
+    match delta {
+        None => "–".dim(),
+        Some(0) => "0".dim(),
+        Some(delta) if delta > 0 => format!("+{delta}").success(),
+        Some(delta) => delta.to_string().warning(),
+    }
+}
+
 impl Command {
     #[instrument(level = "debug", skip(self))]
     pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
@@ -39,54 +113,51 @@ impl Command {
                 .or_insert(0) += 1;
         }
 
-        let total: usize = counts.values().sum();
-        let suspect_count = directory.suspect_links().len();
+        // Quiet table output has no deltas, so doesn't need git.
+        let needs_baseline = !self.quiet || matches!(self.output, OutputFormat::Json);
+        let baseline = needs_baseline
+            .then(|| baseline::counts_at_head(directory.root()))
+            .flatten();
 
-        // Check for path issues (files not at canonical locations)
-        let path_issues = directory.check_path_drift().len();
+        let summary = Summary::new(
+            counts,
+            baseline.as_ref(),
+            directory.suspect_links().len(),
+            // Files not at their canonical locations
+            directory.check_path_drift().len(),
+        );
 
-        // Check if we have an empty repository
-        if total == 0 {
+        // Check if we have an empty repository, and always had
+        if summary.kinds.is_empty() {
             println!("No requirements found yet. Create one with 'req create'.");
             return Ok(());
         }
 
         match self.output {
-            OutputFormat::Json => {
-                Self::output_json(&counts, total, suspect_count, path_issues)?;
-            }
-            OutputFormat::Table => {
-                if self.quiet {
-                    Self::output_quiet(&counts, total, suspect_count, path_issues);
-                } else {
-                    Self::output_table(&counts, total, suspect_count, path_issues);
-                }
-            }
+            OutputFormat::Json => Self::output_json(&summary)?,
+            OutputFormat::Table if self.quiet => Self::output_quiet(&summary),
+            OutputFormat::Table => Self::output_table(&summary),
         }
 
         // Exit with code 2 if suspect links or path issues exist (for CI)
-        if suspect_count > 0 || path_issues > 0 {
+        if summary.suspect_count > 0 || summary.path_issues > 0 {
             process::exit(2);
         }
 
         Ok(())
     }
 
-    fn output_json(
-        counts: &BTreeMap<String, usize>,
-        total: usize,
-        suspect_count: usize,
-        path_issues: usize,
-    ) -> anyhow::Result<()> {
+    fn output_json(summary: &Summary) -> anyhow::Result<()> {
         use serde_json::json;
 
-        let kinds: Vec<_> = counts
+        let kinds: Vec<_> = summary
+            .kinds
             .iter()
-            .map(|(kind, count)| {
+            .map(|row| {
                 json!({
-                    "kind": kind,
-                    "count": count,
-                    "delta": 0  // TODO: implement git delta
+                    "kind": row.kind,
+                    "count": row.count,
+                    "delta": row.delta
                 })
             })
             .collect();
@@ -94,51 +165,56 @@ impl Command {
         let output = json!({
             "kinds": kinds,
             "total": {
-                "count": total,
-                "delta": 0  // TODO: implement git delta
+                "count": summary.total,
+                "delta": summary.total_delta
             },
-            "suspect_links": suspect_count,
-            "path_issues": path_issues
+            "suspect_links": summary.suspect_count,
+            "path_issues": summary.path_issues
         });
 
         println!("{}", serde_json::to_string_pretty(&output)?);
         Ok(())
     }
 
-    fn output_quiet(
-        _counts: &BTreeMap<String, usize>,
-        total: usize,
-        suspect_count: usize,
-        path_issues: usize,
-    ) {
-        println!("total={total} suspect={suspect_count} paths={path_issues}");
+    fn output_quiet(summary: &Summary) {
+        println!(
+            "total={} suspect={} paths={}",
+            summary.total, summary.suspect_count, summary.path_issues
+        );
     }
 
-    fn output_table(
-        counts: &BTreeMap<String, usize>,
-        total: usize,
-        suspect_count: usize,
-        path_issues: usize,
-    ) {
-        let narrow = is_narrow();
+    /// Formats the counts, stacked if the terminal is narrow and as a table
+    /// otherwise.
+    fn count_lines(summary: &Summary, narrow: bool) -> Vec<String> {
+        let header = (!narrow).then(|| format!("{:<10} {:<6} Δ", "Kind", "Count"));
+        let rows = summary
+            .kinds
+            .iter()
+            .map(|row| (row.kind.as_str(), row.count, row.delta))
+            .chain([("Total", summary.total, summary.total_delta)])
+            .map(|(label, count, delta)| {
+                let delta = format_delta(delta);
+                if narrow {
+                    format!("{label}: {count} (Δ {delta})")
+                } else {
+                    format!("{label:<10} {count:<6} {delta}")
+                }
+            });
+        header.into_iter().chain(rows).collect()
+    }
 
+    fn output_table(summary: &Summary) {
         println!("Requirement counts");
         println!("{}", "──────────────────".dim());
-
-        if narrow {
-            // Stacked output for narrow terminals
-            for (kind, count) in counts {
-                println!("{}: {} (Δ {})", kind, count, "–".dim());
-            }
-            println!("Total: {total}");
-        } else {
-            // Table layout
-            println!("{:<10} {:<6} Δ", "Kind", "Count");
-            for (kind, count) in counts {
-                println!("{kind:<10} {count:<6} {}", "–".dim());
-            }
-            println!("Total      {total}");
+        for line in Self::count_lines(summary, is_narrow()) {
+            println!("{line}");
         }
+
+        let &Summary {
+            suspect_count,
+            path_issues,
+            ..
+        } = summary;
 
         println!();
         println!("Health checks:");
@@ -175,12 +251,39 @@ impl Command {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{collections::BTreeMap, fs};
 
     use requiem_core::Directory;
     use tempfile::tempdir;
 
-    use super::Command;
+    use super::{format_delta, Command, Summary};
+
+    #[test]
+    fn narrow_layout_shows_deltas() {
+        let counts = BTreeMap::from([("SYS".to_string(), 20), ("USR".to_string(), 12)]);
+        let baseline = BTreeMap::from([
+            ("SYS".to_string(), 20),
+            ("TST".to_string(), 3),
+            ("USR".to_string(), 11),
+        ]);
+
+        let summary = Summary::new(counts.clone(), Some(&baseline), 0, 0);
+        assert_eq!(
+            Command::count_lines(&summary, true),
+            [
+                format!("SYS: 20 (Δ {})", format_delta(Some(0))),
+                format!("TST: 0 (Δ {})", format_delta(Some(-3))),
+                format!("USR: 12 (Δ {})", format_delta(Some(1))),
+                format!("Total: 32 (Δ {})", format_delta(Some(-2))),
+            ]
+        );
+
+        let summary = Summary::new(counts, None, 0, 0);
+        assert_eq!(
+            Command::count_lines(&summary, true).last().unwrap(),
+            &format!("Total: 32 (Δ {})", format_delta(None))
+        );
+    }
 
     #[test]
     fn status_run_reports_counts_without_exit() {
