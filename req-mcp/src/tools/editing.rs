@@ -342,7 +342,8 @@ pub(super) async fn create_requirement(
     let mut directory = server.state.directory.write().await;
     let digits = directory.config().digits();
 
-    // Validate all parent HRIDs before creating anything to avoid partial inserts.
+    // Validate all parent HRIDs before creating anything to avoid partial
+    // inserts.
     for parent in &parent_hrids {
         if directory.find_by_hrid(parent).is_none() {
             return Err(McpError::resource_not_found(

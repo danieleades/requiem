@@ -278,8 +278,9 @@ impl List {
                 )
             }
             View::Tree => {
-                // For tree view, pass empty targets if no specific targets were requested
-                // This allows produce_tree_rows to automatically find and show roots
+                // For tree view, pass empty targets if no specific targets were
+                // requested This allows produce_tree_rows to automatically find
+                // and show roots
                 let tree_targets = if self.targets.is_empty() {
                     Vec::new()
                 } else {

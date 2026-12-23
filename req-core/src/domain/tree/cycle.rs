@@ -112,8 +112,8 @@ impl Tree {
 
             match colors.get(&parent_uuid) {
                 Some(Gray) => {
-                    // Back edge found! This node is an ancestor in the current path.
-                    // Extract and record the cycle.
+                    // Back edge found! This node is an ancestor in the current
+                    // path. Extract and record the cycle.
                     if let Some(pos) = path.iter().position(|&u| u == parent_uuid) {
                         let cycle_path: Vec<Hrid> = path[pos..]
                             .iter()
@@ -175,8 +175,8 @@ impl Tree {
         child_uuid: Uuid,
         parent_uuid: Uuid,
     ) -> anyhow::Result<()> {
-        // If the parent can reach the child in the graph, then child -> parent would
-        // create a cycle
+        // If the parent can reach the child in the graph, then child -> parent
+        // would create a cycle
         if self.can_reach(parent_uuid, child_uuid) {
             // Find the cycle path for error reporting
             let cycle_path = self.find_cycle_path(parent_uuid, child_uuid);
@@ -343,7 +343,8 @@ mod tests {
         // Test the specific scenario from the review comment:
         // B → A exists (B depends on A)
         // Try to add A → B (would create a cycle)
-        // This should FAIL but currently SUCCEEDS due to wrong traversal direction
+        // This should FAIL but currently SUCCEEDS due to wrong traversal
+        // direction
         let mut tree = Tree::default();
 
         let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
@@ -455,6 +456,6 @@ mod tests {
                 .unwrap();
         }
 
-        assert!(tree.detect_cycles().is_empty());
+        assert_eq!(tree.detect_cycles(), Vec::<Vec<Hrid>>::new());
     }
 }

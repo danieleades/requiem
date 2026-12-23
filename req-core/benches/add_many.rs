@@ -45,9 +45,9 @@ fn add_single_requirement_to_populated_dir(c: &mut Criterion) {
                 tmp_dir
             },
             |tmp_dir| {
-                // Note this routine deliberately includes the step to load the requirements
-                // from disk, since this represents the true end-to-end user
-                // workflow.
+                // Note this routine deliberately includes the step to load the
+                // requirements from disk, since this represents the true
+                // end-to-end user workflow.
                 let mut directory = Directory::new(tmp_dir.path().to_path_buf()).unwrap();
                 directory
                     .add_requirement(black_box("R"), String::new())

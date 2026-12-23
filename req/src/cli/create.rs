@@ -47,8 +47,8 @@ impl Command {
             (None, None) => String::new(),
         };
 
-        // Parse kind string as dash-separated tokens (CLI boundary - normalize to
-        // uppercase)
+        // Parse kind string as dash-separated tokens (CLI boundary - normalize
+        // to uppercase)
         let tokens: nonempty::NonEmpty<String> = {
             let parts: Vec<String> = self
                 .kind
@@ -73,8 +73,8 @@ impl Command {
         };
 
         for parent in &self.parent {
-            // TODO: the linkage should be done before the requirement is saved by the
-            // 'add_requirement' method to avoid unnecessary IO.
+            // TODO: the linkage should be done before the requirement is saved
+            // by the 'add_requirement' method to avoid unnecessary IO.
             directory.link_requirement(requirement.hrid(), parent)?;
         }
         directory.flush()?;

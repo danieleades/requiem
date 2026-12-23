@@ -74,8 +74,8 @@ impl Tree {
 
         let mut updated_uuids = HashSet::new();
 
-        // Collect all edges that need updating (store edge identifiers, not cloned
-        // HRIDs)
+        // Collect all edges that need updating (store edge identifiers, not
+        // cloned HRIDs)
         let mut edges_to_update = Vec::new();
 
         for child_uuid in self.graph.nodes() {
@@ -100,8 +100,9 @@ impl Tree {
 
         // Apply the updates to EdgeData only
         for (child_uuid, parent_uuid) in edges_to_update {
-            // Look up the HRID again (HashMap lookup is O(1) and cheaper than cloning
-            // earlier). Should always succeed since we already checked above.
+            // Look up the HRID again (HashMap lookup is O(1) and cheaper than
+            // cloning earlier). Should always succeed since we already checked
+            // above.
             let Some(current_parent_hrid) = self.hrids.get(&parent_uuid) else {
                 // Parent disappeared between collection and update - skip
                 tracing::warn!(
@@ -133,17 +134,19 @@ impl Tree {
 
         for child_uuid in self.graph.nodes() {
             let Some(child_hrid) = self.hrids.get(&child_uuid) else {
-                // Skip nodes that failed to register an HRID instead of panicking.
+                // Skip nodes that failed to register an HRID instead of
+                // panicking.
                 continue;
             };
 
             for (_, parent_uuid, edge_data) in self.graph.edges(child_uuid) {
-                // Access RequirementData directly to avoid full RequirementView construction
+                // Access RequirementData directly to avoid full RequirementView
+                // construction
                 let parent_data = self.requirements.get(&parent_uuid);
 
-                // Calculate current fingerprint, or use empty string if parent is missing
-                // Empty string indicates a dangling/broken reference (parent failed to load or
-                // was deleted)
+                // Calculate current fingerprint, or use empty string if parent
+                // is missing Empty string indicates a dangling/broken reference
+                // (parent failed to load or was deleted)
                 let current_fingerprint = parent_data.map_or_else(String::new, |data| {
                     ContentRef {
                         title: &data.title,
@@ -153,7 +156,8 @@ impl Tree {
                     .fingerprint()
                 });
 
-                // Report as suspect if fingerprints don't match, OR if parent is missing
+                // Report as suspect if fingerprints don't match, OR if parent
+                // is missing
                 if edge_data.fingerprint != current_fingerprint {
                     suspect.push(SuspectLink {
                         child_uuid,
@@ -249,7 +253,8 @@ impl Tree {
                     );
                 }
                 Err(e) => {
-                    // Other errors are unexpected but also shouldn't stop the batch
+                    // Other errors are unexpected but also shouldn't stop the
+                    // batch
                     tracing::error!("Failed to accept suspect link: {e}");
                 }
             }

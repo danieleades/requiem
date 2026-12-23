@@ -198,7 +198,8 @@ mod tests {
             .flush()
             .expect("failed to flush initial requirements");
 
-        // Create a parent-child relationship to ensure we exercise counting logic.
+        // Create a parent-child relationship to ensure we exercise counting
+        // logic.
         let mut directory = Directory::new(root.clone()).unwrap();
         directory
             .link_requirement(child.hrid(), parent.hrid())
@@ -314,7 +315,8 @@ mod tests {
         )
         .unwrap();
 
-        // Create requirement in a subdirectory (non-canonical for filename mode)
+        // Create requirement in a subdirectory (non-canonical for filename
+        // mode)
         let subdir = root.join("subdir");
         fs::create_dir(&subdir).unwrap();
         fs::write(

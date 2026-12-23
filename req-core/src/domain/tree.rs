@@ -134,13 +134,13 @@ impl Tree {
             });
         }
 
-        // Add node to graph (if it doesn't already exist from being referenced as a
-        // parent)
+        // Add node to graph (if it doesn't already exist from being referenced
+        // as a parent)
         self.graph.add_node(uuid);
 
         // Add edges for parent relationships
-        // Note: add_edge() will automatically create parent nodes if they don't exist
-        // yet
+        // Note: add_edge() will automatically create parent nodes if they don't
+        // exist yet
         for (parent_uuid, parent_info) in &requirement.metadata.parents {
             let edge_data = EdgeData {
                 parent_hrid: parent_info.hrid.clone(),
@@ -275,7 +275,8 @@ impl Tree {
     #[must_use]
     pub fn next_index(&self, namespace: &[NamespaceSegment], kind: &KindString) -> NonZeroUsize {
         // Construct range bounds for this namespace+kind combination
-        // Start: namespace+kind with ID 1 (MIN), End: namespace+kind with ID MAX
+        // Start: namespace+kind with ID 1 (MIN), End: namespace+kind with ID
+        // MAX
         let start = crate::domain::Hrid::new_with_namespace(
             namespace.to_vec(),
             kind.clone(),
@@ -287,8 +288,8 @@ impl Tree {
             NonZeroUsize::MAX,
         );
 
-        // Use range query to find all HRIDs of this namespace+kind, then get the last
-        // one
+        // Use range query to find all HRIDs of this namespace+kind, then get
+        // the last one
         self.hrid_to_uuid
             .range(start..=end)
             .next_back()

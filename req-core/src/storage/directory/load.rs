@@ -171,8 +171,8 @@ impl Directory {
         }
 
         // Note: No need to rebuild edges - DiGraphMap::add_edge() automatically
-        // creates nodes if they don't exist, so edges are created correctly even
-        // when children are inserted before their parents.
+        // creates nodes if they don't exist, so edges are created correctly
+        // even when children are inserted before their parents.
 
         Ok(Self {
             root,
@@ -341,7 +341,8 @@ created: 2025-01-01T00:00:00Z
         // Load all requirements
         let dir = Directory::new(root.to_path_buf()).unwrap();
 
-        // Should be able to load the requirement with the correct HRID using config
+        // Should be able to load the requirement with the correct HRID using
+        // config
         let hrid = Hrid::try_from("SYSTEM-AUTH-REQ-001").unwrap();
         let req = Requirement::load(root, &hrid, &dir.config).unwrap();
         assert_eq!(req.hrid(), &hrid);
@@ -379,10 +380,11 @@ created: 2025-01-01T00:00:00Z
         // Load all requirements
         let _dir = Directory::new(root.to_path_buf()).unwrap();
 
-        // Verify the requirement was loaded with correct HRID (KIND from parent folder)
+        // Verify the requirement was loaded with correct HRID (KIND from parent
+        // folder)
         let hrid = Hrid::try_from("SYSTEM-AUTH-USR-001").unwrap();
-        // The requirement should have been loaded from system/auth/USR/001.md during
-        // load_all We verify it exists by checking the file was found
+        // The requirement should have been loaded from system/auth/USR/001.md
+        // during load_all We verify it exists by checking the file was found
         let loaded_path = root.join("SYSTEM/AUTH/USR/001.md");
         assert!(loaded_path.exists());
 
@@ -463,10 +465,12 @@ created: 2025-01-01T00:00:00Z
         let _dir = Directory::new(root.to_path_buf()).unwrap();
 
         // Verify the requirement was loaded with HRID from filename, not path
-        // (The file is in some/random/path/ but the HRID comes from the filename)
+        // (The file is in some/random/path/ but the HRID comes from the
+        // filename)
         let hrid = Hrid::try_from("SYSTEM-AUTH-REQ-001").unwrap();
-        // The requirement should have been loaded from the nested path during load_all
-        // We verify it exists by checking it can be found in the directory structure
+        // The requirement should have been loaded from the nested path during
+        // load_all We verify it exists by checking it can be found in the
+        // directory structure
         let loaded_path = root.join("some/random/path/system-auth-REQ-001.md");
         assert!(loaded_path.exists());
 
@@ -551,7 +555,8 @@ created: 2025-01-01T00:00:00Z
             .unwrap();
         dir.flush().unwrap();
 
-        // Reload directory - should succeed with empty allowed_kinds (all allowed)
+        // Reload directory - should succeed with empty allowed_kinds (all
+        // allowed)
         let result = Directory::new(root.to_path_buf());
 
         // Should succeed

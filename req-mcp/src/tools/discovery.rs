@@ -89,8 +89,8 @@ pub(super) async fn list_requirement_kinds(
         let mut kinds: BTreeSet<String> = BTreeSet::new();
         let metadata = directory.config().kind_metadata().clone();
 
-        // Include configured kinds (if any), those present in metadata, and those
-        // observed in requirements.
+        // Include configured kinds (if any), those present in metadata, and
+        // those observed in requirements.
         kinds.extend(directory.config().allowed_kinds().iter().cloned());
         kinds.extend(metadata.keys().cloned());
         for requirement in directory.requirements() {
