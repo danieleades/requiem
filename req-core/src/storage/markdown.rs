@@ -382,8 +382,8 @@ created: 2025-07-14T07:15:00Z
         assert_eq!(requirement.hrid, hrid);
         assert_eq!(requirement.title, "Just content");
         assert_eq!(requirement.body, "");
-        assert!(requirement.frontmatter.tags.is_empty());
-        assert!(requirement.frontmatter.parents.is_empty());
+        assert_eq!(requirement.frontmatter.tags, BTreeSet::new());
+        assert_eq!(requirement.frontmatter.parents, vec![]);
     }
 
     #[test]

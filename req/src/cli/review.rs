@@ -156,7 +156,8 @@ impl Command {
             suspect_links.retain(|link| &link.parent_hrid == parent_filter);
         }
         if let Some(ref kind_filter) = self.kind {
-            // Normalize to uppercase for comparison (kinds are stored uppercase)
+            // Normalize to uppercase for comparison (kinds are stored
+            // uppercase)
             let kind_upper = kind_filter.to_uppercase();
             suspect_links.retain(|link| link.child_hrid.kind() == kind_upper);
         }

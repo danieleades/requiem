@@ -8,3 +8,10 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 1.0
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no safe upgrade, migration to be considered separately" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils is unmaintained; transitive via futures-util, no safe upgrade" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml is unmaintained; transitive via serde_yaml, no safe upgrade" },
+]

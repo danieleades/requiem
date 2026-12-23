@@ -51,8 +51,7 @@ async fn main() -> Result<()> {
     let server = ReqMcpServer::new(state);
 
     tracing::info!("Starting MCP server over stdio");
-    let service = server.serve(stdio()).await?;
-    let quit_reason = service.waiting().await?;
+    let quit_reason = server.serve(stdio()).await?.waiting().await?;
     tracing::info!("Server stopped: {:?}", quit_reason);
 
     Ok(())

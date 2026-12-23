@@ -149,7 +149,8 @@ impl Tree {
         self.hrid_to_uuid.remove(old_hrid);
         self.hrid_to_uuid.insert(new_hrid.clone(), uuid);
 
-        // Find all children (incoming edges where this requirement is the parent)
+        // Find all children (incoming edges where this requirement is the
+        // parent)
         let children: Vec<Uuid> = self
             .graph
             .edges_directed(uuid, petgraph::Direction::Incoming)
@@ -190,7 +191,8 @@ impl Tree {
             return Err(LinkError::ParentNotFound(parent_uuid));
         }
 
-        // Ensure both nodes exist in the graph; GraphMap::add_node is idempotent.
+        // Ensure both nodes exist in the graph; GraphMap::add_node is
+        // idempotent.
         self.graph.add_node(child_uuid);
         self.graph.add_node(parent_uuid);
 
@@ -250,7 +252,8 @@ mod tests {
 
     #[test]
     fn test_upsert_parent_link_errors_on_missing_child() {
-        // Test that upsert_parent_link returns an error when child doesn't exist
+        // Test that upsert_parent_link returns an error when child doesn't
+        // exist
         let mut tree = Tree::default();
 
         // Create and insert a parent requirement

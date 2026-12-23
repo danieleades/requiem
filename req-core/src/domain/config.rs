@@ -208,7 +208,8 @@ impl Config {
 
         match description {
             Some(description) => {
-                // Ensure the kind is explicitly allowed when attaching metadata.
+                // Ensure the kind is explicitly allowed when attaching
+                // metadata.
                 self.add_kind(&key);
                 self.kind_metadata.insert(key, KindMetadata { description });
             }
@@ -524,7 +525,8 @@ allowed_kinds = [
 
     #[test]
     fn empty_file_returns_default() {
-        // Tests that deserialising an empty file returns the default configuration.
+        // Tests that deserialising an empty file returns the default
+        // configuration.
         let expected = Config::default();
         let actual: Config = toml::from_str(r#"_version = "1""#).unwrap();
         assert_eq!(actual, expected);

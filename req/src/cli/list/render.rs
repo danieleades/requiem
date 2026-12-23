@@ -177,7 +177,8 @@ fn render_tree(rows: &[Row], entries: &[Entry], ascii: bool, digits: usize) {
             // Draw prefix based on ancestor chain
             for (d, &ancestor_idx) in ancestor_chain.iter().enumerate() {
                 if d == ancestor_chain.len() - 1 {
-                    // This is our immediate parent - check if we're the last child
+                    // This is our immediate parent - check if we're the last
+                    // child
                     let is_last_child = parent_map
                         .get(&ancestor_idx)
                         .and_then(|children| children.last())
@@ -191,12 +192,14 @@ fn render_tree(rows: &[Row], entries: &[Entry], ascii: bool, digits: usize) {
                 } else {
                     // Earlier ancestor - check if it has more siblings after
                     let has_more_siblings = if d == 0 {
-                        // Root level - check if there are more roots after this ancestor
+                        // Root level - check if there are more roots after this
+                        // ancestor
                         rows.iter()
                             .skip(ancestor_idx + 1)
                             .any(|r| r.depth == rows[ancestor_idx].depth)
                     } else {
-                        // Non-root - check if ancestor is last child of its parent
+                        // Non-root - check if ancestor is last child of its
+                        // parent
                         let ancestor_parent_idx = ancestor_chain.get(d - 1).copied();
                         ancestor_parent_idx
                             .and_then(|parent_idx| parent_map.get(&parent_idx))

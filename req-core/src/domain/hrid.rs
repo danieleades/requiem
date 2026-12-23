@@ -422,7 +422,7 @@ mod tests {
         let kind = KindString::new("URS".to_string()).unwrap();
         let id = NonZeroUsize::new(42).unwrap();
         let hrid = Hrid::new(kind, id);
-        assert!(hrid.namespace().is_empty());
+        assert_eq!(hrid.namespace(), Vec::<&str>::new());
         assert_eq!(hrid.kind(), "URS");
         assert_eq!(hrid.id().get(), 42);
     }
@@ -542,17 +542,17 @@ mod tests {
     #[test]
     fn try_from_valid_no_namespace() {
         let hrid = Hrid::try_from("URS-001").unwrap();
-        assert!(hrid.namespace().is_empty());
+        assert_eq!(hrid.namespace(), Vec::<&str>::new());
         assert_eq!(hrid.kind(), "URS");
         assert_eq!(hrid.id().get(), 1);
 
         let hrid = Hrid::try_from("SYS-042").unwrap();
-        assert!(hrid.namespace().is_empty());
+        assert_eq!(hrid.namespace(), Vec::<&str>::new());
         assert_eq!(hrid.kind(), "SYS");
         assert_eq!(hrid.id().get(), 42);
 
         let hrid = Hrid::try_from("TEST-999").unwrap();
-        assert!(hrid.namespace().is_empty());
+        assert_eq!(hrid.namespace(), Vec::<&str>::new());
         assert_eq!(hrid.kind(), "TEST");
         assert_eq!(hrid.id().get(), 999);
     }
@@ -578,7 +578,7 @@ mod tests {
     #[test]
     fn try_from_valid_no_leading_zeros() {
         let hrid = Hrid::try_from("URS-1").unwrap();
-        assert!(hrid.namespace().is_empty());
+        assert_eq!(hrid.namespace(), Vec::<&str>::new());
         assert_eq!(hrid.kind(), "URS");
         assert_eq!(hrid.id().get(), 1);
 
@@ -591,7 +591,7 @@ mod tests {
     #[test]
     fn try_from_valid_large_numbers() {
         let hrid = Hrid::try_from("BIG-1000").unwrap();
-        assert!(hrid.namespace().is_empty());
+        assert_eq!(hrid.namespace(), Vec::<&str>::new());
         assert_eq!(hrid.kind(), "BIG");
         assert_eq!(hrid.id().get(), 1000);
 

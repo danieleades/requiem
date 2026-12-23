@@ -789,7 +789,7 @@ mod tests {
         dir.flush().unwrap();
 
         let mut dir = Directory::new(dir.root.clone()).unwrap();
-        assert!(dir.suspect_links().is_empty());
+        assert_eq!(dir.suspect_links(), vec![]);
 
         dir.update_requirement(parent.hrid(), None, Some("Changed".to_string()), None)
             .unwrap();

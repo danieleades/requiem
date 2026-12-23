@@ -87,8 +87,8 @@ impl Directory {
 
             if let Some(current) = self.paths.get(req.uuid) {
                 // Simple comparison - if paths differ, it's misplaced
-                // We compare the actual paths, not canonicalized, because we want to detect
-                // when a file is not at its canonical location
+                // We compare the actual paths, not canonicalized, because we
+                // want to detect when a file is not at its canonical location
                 if current != &canonical {
                     misplaced.push((req.hrid.clone(), current.clone(), canonical));
                 }

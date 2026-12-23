@@ -10,4 +10,4 @@ pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
 # Allow multiple versions of transitive dependencies
-multiple-crate-versions = "allow"
+multiple_crate_versions = "allow"
