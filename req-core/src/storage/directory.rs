@@ -8,6 +8,7 @@
 //! split into focused submodules:
 //!
 //! - `load`: opening a directory and loading requirements from disk
+//! - `integrity`: opening a damaged directory and collecting its problems
 //! - `edit`: adding, linking, renaming, moving, and deleting requirements
 //! - `maintenance`: drift detection, suspect-link review, and repair
 //! - `flush`: persisting pending changes back to disk
@@ -23,11 +24,15 @@ use crate::domain::{Config, Hrid, RequirementView, Tree};
 
 mod edit;
 mod flush;
+mod integrity;
 mod load;
 mod maintenance;
 
 pub use edit::AddRequirementError;
 pub use flush::FlushError;
+pub use integrity::{
+    DisallowedKind, DuplicateRequirement, LenientLoad, LoadProblems, UnparseableFile,
+};
 pub use load::DirectoryLoadError;
 pub use maintenance::{AcceptResult, AcceptSuspectLinkError};
 

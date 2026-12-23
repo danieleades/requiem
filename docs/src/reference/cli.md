@@ -2,8 +2,6 @@
 
 Current command set for the `req` CLI. The default command is `status`.
 
-> Early-stage note: Cycle detection and full structure validation are not implemented yet. The `validate` command currently reports suspect links, stale parent HRIDs, and path drift only.
-
 ## Quick Map
 
 - `status` — counts by kind + suspect/path drift summary (default)
@@ -13,7 +11,7 @@ Current command set for the `req` CLI. The default command is `status`.
 - `sync` — update stored parent HRIDs and/or move files to canonical paths
 - `list` — filtered listings with relationship views (`parents`, `children`, `tree`, etc.)
 - `show` — pretty detail view of a single requirement
-- `validate` — health checks (paths/HRID drift/suspect links for now)
+- `validate` — health checks (file structure, paths, links, suspect links)
 - `init`, `kind`, `rename`, `move`, `delete`, `config`, `diagnose paths`
 
 ## Global Synopsis
@@ -70,7 +68,7 @@ req link <CHILD> <PARENT>
 req unlink <CHILD> <PARENT>
 ```
 
-Creates or removes parent-child relationships. Multiple parents per child are supported.
+Creates or removes parent-child relationships. Multiple parents per child are supported. `link` refuses to create a cycle. `unlink` also works when the requirements already contain a cycle, which other commands that load requirements refuse, except for `validate` (see [Cycle Detection](../advanced/cycles.md)).
 
 ### review
 
@@ -92,10 +90,23 @@ req sync [--what parents|paths|all] [--check] [--dry-run] [--yes] [--quiet]
 ### validate
 
 ```
-req validate [--check <TYPE>...] [--fix] [--dry-run] [--output table|json|summary]
+req validate [--check <TYPE>...] [--fix] [--dry-run] [--output table|json|summary] [--quiet] [--yes]
 ```
 
-Currently checks for path drift, stale parent HRIDs, and suspect links. Structure/cycle/broken-reference checks are TODO.
+Reports every problem found, with how to resolve it. By default all checks run; `--check` limits them:
+
+- `structure` — requirement files that cannot be parsed, duplicate UUIDs, duplicate HRIDs, and kinds that are not allowed
+- `paths` — files that are not at their canonical paths
+- `links` — circular dependencies, parents that do not exist, and stale parent HRIDs
+- `suspect` — parents that changed since the link was last reviewed
+
+With `allow_unrecognised = true`, a markdown file that cannot be parsed is only reported if its frontmatter shows that it is meant to be a requirement. Otherwise every such file is reported.
+
+A link to a requirement whose own file has a structural problem is not reported as broken. Resolve structural problems first, then validate again.
+
+`--fix` moves files to their canonical paths and updates stale parent HRIDs. It never changes anything while there are structural problems, or when a move would overwrite another file. `--dry-run` shows what `--fix` would do.
+
+Exit codes: `0` when there are no issues, `2` when issues remain, and `1` when the repository cannot be loaded at all (e.g. invalid configuration).
 
 ### list
 

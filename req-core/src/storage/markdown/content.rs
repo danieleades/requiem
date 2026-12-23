@@ -33,7 +33,7 @@ pub fn trim_empty_lines(s: &str) -> String {
 /// # Errors
 ///
 /// Returns an error if no heading is found or if the HRID cannot be parsed.
-pub(super) fn parse_content(content: &str) -> Result<(Hrid, String, String), LoadError> {
+pub fn parse_content(content: &str) -> Result<(Hrid, String, String), LoadError> {
     // Find the first non-empty line that starts with '#'
     let (heading_line_idx, line) = content
         .lines()

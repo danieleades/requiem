@@ -172,7 +172,7 @@ parents:
 
 Multiple parents enable **cycles** (requirement A depends on B depends on A). Cycles are usually errors.
 
-*Note: Cycle detection is planned but not yet implemented.*
+Requiem refuses to create or load cycles. See [Cycle Detection](../advanced/cycles.md).
 
 ## Namespace Support: Scaling to Large Projects
 
