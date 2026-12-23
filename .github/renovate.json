@@ -1,0 +1,12 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "customManagers:githubActionsVersions"],
+  "automerge": true,
+  "platformAutomerge": false,
+  "packageRules": [
+    {
+      "matchPackageNames": ["rust-nightly"],
+      "extends": ["schedule:monthly"]
+    }
+  ]
+}
