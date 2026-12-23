@@ -126,7 +126,7 @@ parents:
 
 **Question**: If I change this requirement, what else is affected?
 
-**Answer**: Use the `req suspect` command after making changes to find affected children.
+**Answer**: Use the `req review` command after making changes to find affected children.
 
 **Workflow**:
 
@@ -135,7 +135,7 @@ parents:
 vim USR-001.md  # Make your changes
 
 # 2. Check for suspect links
-req suspect
+req review
 # Output shows all affected children:
 #   SYS-001 → USR-001
 #   SYS-002 → USR-001
@@ -146,11 +146,11 @@ vim SYS-001.md
 vim SYS-002.md
 
 # 4. Accept fingerprints after review
-req accept SYS-001 USR-001
-req accept SYS-002 USR-001
+req review --accept --child SYS-001 --parent USR-001
+req review --accept --child SYS-002 --parent USR-001
 
 # Or accept all at once
-req accept --all
+req review --accept --all
 ```
 
 **Manual process** (if needed):
@@ -169,12 +169,12 @@ grep -r "uuid: 4bfeb7d5-d168-44a7-b0f1-e292c1c89b9a" *.md
 
 **Goal**: Track which requirements need review after upstream changes.
 
-**Current state**: Basic suspect link detection implemented via `req suspect` and `req accept` commands.
+**Current state**: Basic suspect link detection implemented via `req review` and `req review --accept` commands.
 
 **Available now**:
-- Detect fingerprint mismatches with `req suspect`
-- Accept individual links with `req accept <child> <parent>`
-- Accept all suspect links with `req accept --all`
+- Detect fingerprint mismatches with `req review`
+- Accept individual links with `req review --accept --child <child> --parent <parent>`
+- Accept all suspect links with `req review --accept --all`
 - CI/CD integration via exit codes
 
 **Future**: Advanced review workflows with status tracking and assignments (planned feature).
@@ -206,10 +206,10 @@ Not currently exposed via CLI. Requires custom scripting.
 
 **Problem**: Is my child requirement's parent reference current?
 
-**Solution**: Use the `req suspect` command:
+**Solution**: Use the `req review` command:
 
 ```bash
-req suspect
+req review
 ```
 
 This automatically:
@@ -219,20 +219,20 @@ This automatically:
 
 **Example output**:
 ```
-Found 2 suspect link(s):
+Suspect Links Found: 2
 
-  SYS-001 → USR-001
-    Stored fingerprint:  e533784ff58c16cb
-    Current fingerprint: c4020419ead000e9
+CHILD        → PARENT           TITLE (CHILD → PARENT)
+──────────────────────────────────────────────────────────────────────
+SYS-001 → USR-001     Validate email → Email validation
+SYS-002 → USR-001     Report errors → Email validation
 
-  SYS-002 → USR-001
-    Stored fingerprint:  e533784ff58c16cb
-    Current fingerprint: c4020419ead000e9
+Run 'req review --detail' for paths and fingerprints
+Run 'req review --accept --all --yes' to accept all changes
 ```
 
 If no suspect links exist:
 ```
-No suspect links found.
+✅ No suspect links detected.
 ```
 
 **Exit codes**:
@@ -396,16 +396,19 @@ parents:
 
 ```bash
 # Check for suspect links
-req suspect
+req review
 ```
 
 **Output**:
 ```
-Found 1 suspect link(s):
+Suspect Links Found: 1
 
-  SYS-001 → USR-001
-    Stored fingerprint:  e533784ff58c16cb
-    Current fingerprint: c4020419ead000e9
+CHILD        → PARENT           TITLE (CHILD → PARENT)
+──────────────────────────────────────────────────────────────────────
+SYS-001 → USR-001     Validate email → Email validation
+
+Run 'req review --detail' for paths and fingerprints
+Run 'req review --accept --all --yes' to accept all changes
 ```
 
 **Result**: SYS-001 has a stale fingerprint and needs review.
@@ -417,11 +420,11 @@ vim USR-001.md  # See what changed
 vim SYS-001.md  # Update if needed
 
 # Accept the link
-req accept SYS-001 USR-001
+req review --accept --child SYS-001 --parent USR-001
 
 # Verify clean
-req suspect
-# Output: No suspect links found.
+req review
+# Output: ✅ No suspect links detected.
 ```
 
 ### Example 2: Tag Changes
@@ -475,9 +478,9 @@ The system shall validate emails.
 
 **✓ Automatic suspect link detection**
 
-Use `req suspect` to find all stale fingerprints:
+Use `req review` to find all stale fingerprints:
 ```bash
-req suspect
+req review
 # Lists all requirements with fingerprint mismatches
 ```
 
@@ -486,18 +489,18 @@ req suspect
 Update fingerprints after review:
 ```bash
 # Accept individual link
-req accept SYS-001 USR-001
+req review --accept --child SYS-001 --parent USR-001
 
 # Accept all suspect links
-req accept --all
+req review --accept --all
 ```
 
 **✓ CI/CD integration**
 
 Exit codes enable automation:
 ```bash
-req suspect
-# Exit 0 if clean, exit 1 if suspect links found
+req review
+# Exit 0 if clean, exit 2 if suspect links found
 ```
 
 ### Current Limitations
@@ -588,13 +591,13 @@ Periodically check for fingerprint mismatches:
 
 ```bash
 # Check for suspect links
-req suspect
+req review
 
 # Before committing changes
-req suspect || (echo "Review needed" && exit 1)
+req review || (echo "Review needed" && exit 1)
 
 # In CI/CD pipeline
-req suspect
+req review
 ```
 
 ### 3. Accept Links After Review
@@ -603,10 +606,10 @@ After reviewing parent changes and updating children:
 
 ```bash
 # Accept individual link
-req accept SYS-001 USR-001
+req review --accept --child SYS-001 --parent USR-001
 
 # Or accept all after bulk review
-req accept --all
+req review --accept --all
 ```
 
 This updates fingerprints to acknowledge the review.
@@ -618,13 +621,13 @@ Include fingerprint checking in your review process:
 ```markdown
 ## Requirement Review Checklist
 
-1. Check for suspect links: `req suspect`
+1. Check for suspect links: `req review`
 2. For each suspect link:
    - Review parent changes
    - Review child requirement text
    - Update child if needed
-   - Accept link: `req accept CHILD PARENT`
-3. Verify all clean: `req suspect`
+   - Accept link: `req review --accept --child CHILD --parent PARENT`
+3. Verify all clean: `req review`
 4. Commit changes
 ```
 
@@ -691,9 +694,9 @@ req link SYS-001 USR-001
 
 **Commands Available**:
 
-- `req suspect` - List all suspect links (fingerprint mismatches)
-- `req accept <CHILD> <PARENT>` - Accept suspect link after review
-- `req accept --all` - Accept all suspect links
+- `req review` - List all suspect links (fingerprint mismatches)
+- `req review --accept --child <CHILD> --parent <PARENT>` - Accept suspect link after review
+- `req review --accept --all` - Accept all suspect links
 
 **Current State**: Basic suspect link detection implemented
 
