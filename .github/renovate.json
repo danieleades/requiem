@@ -5,6 +5,11 @@
   "platformAutomerge": false,
   "packageRules": [
     {
+      "description": "The preprocessor only works with a matching mdbook version",
+      "matchPackageNames": ["/^mdbook/"],
+      "groupName": "mdbook"
+    },
+    {
       "matchPackageNames": ["rust-nightly"],
       "extends": ["schedule:monthly"]
     }
