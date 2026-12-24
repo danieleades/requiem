@@ -6,6 +6,7 @@ keywords = ["mcp", "requirements", "server"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
 version = "0.1.1"
+publish = false
 edition = "2024"
 license = "MIT"
 rust-version = "1.89.0"
