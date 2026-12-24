@@ -18,6 +18,7 @@ mod kind;
 mod link;
 mod list;
 mod r#move;
+mod move_and_rename;
 mod review;
 mod show;
 mod status;
