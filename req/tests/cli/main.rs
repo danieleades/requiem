@@ -14,6 +14,7 @@ mod config;
 mod delete;
 mod frontmatter;
 mod kind;
+mod list;
 mod review;
 mod show;
 mod sync;

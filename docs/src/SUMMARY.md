@@ -52,9 +52,6 @@
 <!-- requiem:summary:start -->
 - [CLI]()
   - [DFT]()
-    - [CLI-DFT-003: List command header/columns deviate from SPC-002](./requirements/CLI/DFT/003.md)
-    - [CLI-DFT-005: List command missing load spinner for large repos](./requirements/CLI/DFT/005.md)
-    - [CLI-DFT-006: Suspect/review JSON output missing timestamp and loader](./requirements/CLI/DFT/006.md)
     - [CLI-DFT-011: Graph visualization command missing](./requirements/CLI/DFT/011.md)
     - [CLI-DFT-013: Move/rename lack optional --sync flag](./requirements/CLI/DFT/013.md)
   - [SPC]()
