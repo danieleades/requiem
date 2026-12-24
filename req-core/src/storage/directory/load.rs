@@ -8,6 +8,7 @@ use std::{
 };
 
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+use serde_yaml::Mapping;
 use walkdir::WalkDir;
 
 use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
@@ -354,7 +355,12 @@ fn load_requirement(path: &Path) -> Result<Option<(Requirement, PathBuf)>, Unpar
             .iter()
             .find_map(|line| line.strip_prefix(key)?.trim_start().strip_prefix(':'))
     };
-    if field("_version").is_none() {
+    // Lines are only reliable for frontmatter that isn't valid YAML.
+    let has_version = serde_yaml::from_str::<Mapping>(&frontmatter.join("\n")).map_or_else(
+        |_| field("_version").is_some(),
+        |fields| fields.contains_key("_version"),
+    );
+    if !has_version {
         tracing::debug!("Skipping {}: not a requirement", path.display());
         return Ok(None);
     }
@@ -559,6 +565,8 @@ mod tests {
             "\n\u{20}\n---\n_version: '1'\n---\n",
             "\u{feff}---\n_version: '1'\n---\n",
             "_version: '1'\nuuid: x\n---\n# USR-001 no opening delimiter\n",
+            "---\n\"_version\": '1'\nuuid: x\n---\n# USR-001 quoted\n",
+            "---\n{uuid: x, \"_version\": 1}\n---\n# USR-001 flow mapping\n",
         ] {
             assert!(load_file(content.as_bytes()).is_err(), "{content}");
         }
