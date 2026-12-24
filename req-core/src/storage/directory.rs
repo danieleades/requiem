@@ -80,6 +80,16 @@ impl Directory {
         )
     }
 
+    /// Whether writing a requirement to `destination` would replace a file
+    /// that isn't its own.
+    ///
+    /// The file may not belong to any loaded requirement: with
+    /// `allow_unrecognised`, files that can't be parsed are skipped on load.
+    /// Files already queued for deletion don't count.
+    fn would_overwrite(&self, destination: &Path, current: Option<&Path>) -> bool {
+        !self.deletions.contains(destination) && is_occupied(destination, current)
+    }
+
     /// Returns the actual filesystem path where a requirement was loaded from.
     ///
     /// This returns the real path that was used to load the requirement,
@@ -177,6 +187,20 @@ impl Directory {
 }
 
 /// Create a temporary directory backed store for tests.
+/// Whether a file other than `current` exists at `destination`.
+///
+/// On case-insensitive filesystems the two paths may name the same file.
+fn is_occupied(destination: &Path, current: Option<&Path>) -> bool {
+    match (
+        destination.canonicalize(),
+        current.and_then(|path| path.canonicalize().ok()),
+    ) {
+        (Ok(destination), Some(current)) => destination != current,
+        // Dangling symlinks cannot be resolved but would still be replaced.
+        _ => destination.symlink_metadata().is_ok(),
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn setup_temp_directory() -> (tempfile::TempDir, Directory) {
     let tmp = tempfile::TempDir::new().expect("failed to create temp dir");

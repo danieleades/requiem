@@ -191,7 +191,7 @@ impl Validate {
         };
         // Structural problems matter to repairs and to the other checks even
         // when they are not themselves being checked.
-        let fix_blocker = check::fix_blocker(&problems, &paths);
+        let fix_blocker = check::fix_blocker(&directory, &problems);
         let structure = if checks.contains(&CheckType::Structure) {
             structure
         } else {

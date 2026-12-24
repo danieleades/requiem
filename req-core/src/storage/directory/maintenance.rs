@@ -1,6 +1,9 @@
 //! Drift detection, suspect-link review, and repair.
 
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use super::Directory;
 use crate::domain::{requirement::LoadError, Hrid};
@@ -63,6 +66,19 @@ impl std::error::Error for AcceptSuspectLinkError {
 /// Error type for moving requirements to their canonical locations.
 #[derive(Debug, thiserror::Error)]
 pub enum SyncPathsError {
+    /// Another file is already at a requirement's canonical location.
+    #[error(
+        "moving {} would overwrite {}; move or rename one of them manually",
+        .from.display(),
+        .to.display()
+    )]
+    WouldOverwrite {
+        /// The current path of the requirement.
+        from: PathBuf,
+        /// The canonical path of the requirement.
+        to: PathBuf,
+    },
+
     /// The directory that should contain the requirement could not be created.
     #[error("Failed to create directory {}: {source}", .path.display())]
     CreateDirectory {
@@ -131,18 +147,46 @@ impl Directory {
         misplaced
     }
 
-    /// Move requirements to their canonical locations.
+    /// Check that moving requirements to their canonical locations would not
+    /// overwrite any files.
     ///
     /// # Errors
     ///
-    /// Returns an error if a target directory cannot be created or a file
-    /// cannot be moved.
+    /// Returns [`SyncPathsError::WouldOverwrite`] for the first requirement
+    /// whose canonical location is occupied by another file.
+    pub fn check_sync_paths(&self) -> Result<(), SyncPathsError> {
+        for (_, from, to) in self.check_path_drift() {
+            self.check_move(&from, &to)?;
+        }
+        Ok(())
+    }
+
+    fn check_move(&self, from: &Path, to: &Path) -> Result<(), SyncPathsError> {
+        if self.would_overwrite(to, Some(from)) {
+            return Err(SyncPathsError::WouldOverwrite {
+                from: from.to_path_buf(),
+                to: to.to_path_buf(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Move requirements to their canonical locations.
+    ///
+    /// Nothing is moved if any of the moves would overwrite another file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a move would overwrite another file, a target
+    /// directory cannot be created or a file cannot be moved.
     pub fn sync_paths(&mut self) -> Result<Vec<(Hrid, PathBuf, PathBuf)>, SyncPathsError> {
         let misplaced = self.check_path_drift();
 
         if misplaced.is_empty() {
             return Ok(Vec::new());
         }
+
+        self.check_sync_paths()?;
 
         let mut moved = Vec::new();
 
@@ -156,6 +200,10 @@ impl Directory {
                     }
                 })?;
             }
+
+            // `rename` replaces its destination, so check again in case an
+            // earlier move put a file there.
+            self.check_move(&current_path, &canonical_path)?;
 
             // Move the file
             std::fs::rename(&current_path, &canonical_path).map_err(|source| {

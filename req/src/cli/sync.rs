@@ -159,6 +159,9 @@ impl Command {
             return Ok(());
         }
 
+        // Report conflicts before showing a plan that can't be carried out.
+        directory.check_sync_paths()?;
+
         if dry_run {
             if !self.quiet {
                 println!("Would move {} files:", misplaced.len());

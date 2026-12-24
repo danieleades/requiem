@@ -1,7 +1,5 @@
 //! The individual repository health checks.
 
-use std::path::Path;
-
 use requiem_core::{
     domain::TreeInsertError,
     storage::{LoadError, LoadProblems},
@@ -86,7 +84,7 @@ const fn parse_guidance(error: &LoadError) -> &'static str {
 }
 
 /// Explain why automatic repair would be unsafe, if it would.
-pub(super) fn fix_blocker(problems: &LoadProblems, paths: &[PathIssue]) -> Option<String> {
+pub(super) fn fix_blocker(directory: &Directory, problems: &LoadProblems) -> Option<String> {
     if problems.has_file_problems() {
         return Some(
             "repairs could overwrite files or follow the wrong duplicate; resolve the structural \
@@ -95,27 +93,10 @@ pub(super) fn fix_blocker(problems: &LoadProblems, paths: &[PathIssue]) -> Optio
         );
     }
 
-    // Moving a file replaces whatever is at its destination.
-    paths
-        .iter()
-        .find(|issue| is_occupied(&issue.expected_path, &issue.current_path))
-        .map(|issue| {
-            format!(
-                "moving {} would overwrite {}; move or rename one of them manually",
-                issue.current_path.display(),
-                issue.expected_path.display()
-            )
-        })
-}
-
-/// Whether a different file than the one being moved is at the destination.
-/// On case-insensitive filesystems the two paths may name the same file.
-fn is_occupied(destination: &Path, source: &Path) -> bool {
-    match (destination.canonicalize(), source.canonicalize()) {
-        (Ok(destination), Ok(source)) => destination != source,
-        // Dangling symlinks cannot be resolved but would still be replaced.
-        _ => destination.symlink_metadata().is_ok(),
-    }
+    directory
+        .check_sync_paths()
+        .err()
+        .map(|error| error.to_string())
 }
 
 /// Find files that are not at their canonical locations.

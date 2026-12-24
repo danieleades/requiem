@@ -99,6 +99,13 @@ pub enum RenameRequirementError {
     /// The HRID could not be changed in the tree.
     #[error(transparent)]
     Rename(#[from] RenameError),
+
+    /// A file that isn't part of this change is already at the destination.
+    #[error("{} already exists and would be overwritten", .path.display())]
+    DestinationOccupied {
+        /// The path that is already in use.
+        path: PathBuf,
+    },
 }
 
 /// Error type for moving requirements to a new path.
@@ -126,6 +133,13 @@ pub enum MoveRequirementError {
     /// The HRID derived from the new path could not be applied in the tree.
     #[error(transparent)]
     Rename(#[from] RenameError),
+
+    /// A file that isn't part of this change is already at the destination.
+    #[error("{} already exists and would be overwritten", .path.display())]
+    DestinationOccupied {
+        /// The path that is already in use.
+        path: PathBuf,
+    },
 }
 
 impl Directory {
@@ -168,8 +182,6 @@ impl Directory {
         kind: &str,
         content: String,
     ) -> Result<Requirement, AddRequirementError> {
-        let tree = &mut self.tree;
-
         // Validate kind (CLI already normalized to uppercase)
         let kind_string =
             KindString::new(kind.to_string()).map_err(crate::domain::hrid::Error::from)?;
@@ -197,8 +209,18 @@ impl Directory {
             .collect();
         let namespace_strings = namespace_strings?;
 
-        let id = tree.next_index(&namespace_strings, &kind_string);
-        let hrid = Hrid::new_with_namespace(namespace_strings, kind_string, id);
+        let id = self.tree.next_index(&namespace_strings, &kind_string);
+        let mut hrid = Hrid::new_with_namespace(namespace_strings.clone(), kind_string.clone(), id);
+
+        // A file that was skipped on load still owns its ID.
+        while self.would_overwrite(&self.canonical_path_for(&hrid), None) {
+            tracing::warn!(
+                "Skipping {}: a file that isn't a loaded requirement already uses this ID",
+                hrid.display(self.config.digits())
+            );
+            let next = hrid.id().checked_add(1).expect("requirement ID overflow");
+            hrid = Hrid::new_with_namespace(namespace_strings.clone(), kind_string.clone(), next);
+        }
 
         // Parse content to extract title and body
         // If no content is provided via CLI, check for a template
@@ -212,7 +234,7 @@ impl Directory {
 
         let requirement = Requirement::new(hrid, title, body);
 
-        tree.insert(requirement.clone())?;
+        self.tree.insert(requirement.clone())?;
         let canonical = self.canonical_path_for(requirement.hrid());
         self.paths.insert(requirement.uuid(), canonical);
         self.mark_dirty(requirement.uuid());
@@ -493,6 +515,7 @@ impl Directory {
     /// - The old HRID doesn't exist
     /// - The new HRID already exists
     /// - The new HRID kind is not allowed by configuration
+    /// - Another file is already at the new location
     pub fn rename_requirement(
         &mut self,
         old_hrid: &Hrid,
@@ -505,6 +528,16 @@ impl Directory {
             });
         }
 
+        // Conflicts between loaded requirements are left for the tree to
+        // report, since it can name the requirement.
+        let new_path = self.canonical_path_for(new_hrid);
+        if self.tree.find_by_hrid(old_hrid).is_some()
+            && self.tree.find_by_hrid(new_hrid).is_none()
+            && self.would_overwrite(&new_path, self.path_for(old_hrid))
+        {
+            return Err(RenameRequirementError::DestinationOccupied { path: new_path });
+        }
+
         // Perform rename in tree (this updates all parent references)
         let (uuid, children_uuids) = self.tree.rename_requirement(old_hrid, new_hrid)?;
 
@@ -514,7 +547,6 @@ impl Directory {
         if let Some(old_path) = self.paths.remove(&uuid) {
             self.deletions.insert(old_path);
         }
-        let new_path = self.canonical_path_for(new_hrid);
         self.paths.insert(uuid, new_path);
 
         // Mark the renamed requirement as dirty
@@ -548,6 +580,7 @@ impl Directory {
     /// - The HRID doesn't exist
     /// - The new path does not correspond to a valid HRID
     /// - The new path would create an HRID conflict
+    /// - Another file is already at the new path
     pub fn move_requirement(
         &mut self,
         hrid: &Hrid,
@@ -571,6 +604,14 @@ impl Directory {
                 reason,
             }
         })?;
+
+        // Conflicts between loaded requirements are left for the tree to
+        // report, since it can name the requirement.
+        if (&new_hrid == hrid || self.tree.find_by_hrid(&new_hrid).is_none())
+            && self.would_overwrite(&new_path, self.path_for(hrid))
+        {
+            return Err(MoveRequirementError::DestinationOccupied { path: new_path });
+        }
 
         // Check if HRID changed
         let children_updated = if &new_hrid == hrid {
@@ -1054,6 +1095,74 @@ mod tests {
             error,
             MoveRequirementError::Rename(RenameError::HridExists(hrid)) if &hrid == second.hrid()
         ));
+    }
+
+    /// A directory where `USR-001.md` exists but was skipped on load because
+    /// it could not be parsed.
+    fn setup_with_skipped_file() -> (tempfile::TempDir, Directory, PathBuf) {
+        let (tmp, _) = setup_directory_with_config("allow_unrecognised = true");
+        let skipped = tmp.path().join("USR-001.md");
+        std::fs::write(&skipped, "not a requirement").unwrap();
+        let dir = Directory::new(tmp.path().to_path_buf()).unwrap();
+        (tmp, dir, skipped)
+    }
+
+    #[test]
+    fn add_requirement_skips_ids_used_by_unloaded_files() {
+        let (_tmp, mut dir, skipped) = setup_with_skipped_file();
+
+        let added = dir.add_requirement("USR", "# New".to_string()).unwrap();
+        dir.flush().unwrap();
+
+        assert_eq!(added.hrid(), &"USR-002".parse().unwrap());
+        assert_eq!(
+            std::fs::read_to_string(skipped).unwrap(),
+            "not a requirement"
+        );
+    }
+
+    #[test]
+    fn rename_and_move_refuse_to_overwrite_unloaded_files() {
+        let (_tmp, mut dir, skipped) = setup_with_skipped_file();
+        let hrid = dir
+            .add_requirement("SYS", "# New".to_string())
+            .unwrap()
+            .hrid()
+            .clone();
+        dir.flush().unwrap();
+
+        assert!(matches!(
+            dir.rename_requirement(&hrid, &"USR-001".parse().unwrap()),
+            Err(RenameRequirementError::DestinationOccupied { path }) if path == skipped
+        ));
+        assert!(matches!(
+            dir.move_requirement(&hrid, skipped.clone()),
+            Err(MoveRequirementError::DestinationOccupied { path }) if path == skipped
+        ));
+
+        // The refused changes leave nothing behind to flush.
+        assert_eq!(dir.flush().unwrap(), []);
+        assert!(dir.find_by_hrid(&hrid).is_some());
+        assert_eq!(
+            std::fs::read_to_string(skipped).unwrap(),
+            "not a requirement"
+        );
+    }
+
+    #[test]
+    fn rename_can_reuse_a_path_queued_for_deletion() {
+        let (_tmp, mut dir) = setup_temp_directory();
+        let first = dir.add_requirement("USR", "# A".to_string()).unwrap();
+        let second = dir.add_requirement("USR", "# B".to_string()).unwrap();
+        dir.flush().unwrap();
+
+        dir.rename_requirement(first.hrid(), &"USR-003".parse().unwrap())
+            .unwrap();
+        dir.rename_requirement(second.hrid(), first.hrid()).unwrap();
+        dir.flush().unwrap();
+
+        let reloaded = Directory::new(dir.root.clone()).unwrap();
+        assert_eq!(reloaded.requirements().count(), 2);
     }
 
     #[test]
