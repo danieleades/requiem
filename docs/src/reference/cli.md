@@ -13,7 +13,7 @@ Current command set for the `req` CLI. The default command is `status`.
 - `show` — pretty detail view of a single requirement
 - `validate` — health checks (file structure, paths, links, suspect links)
 - `complete` — generate a shell completion script
-- `init`, `kind`, `rename`, `move`, `delete`, `config`, `diagnose paths`
+- `init`, `kind`, `rename`, `move`, `delete`, `config`
 
 ## Global Synopsis
 
@@ -157,14 +157,6 @@ Registers allowed kinds and optional descriptions in `.req/config.toml`.
 - `req rename <HRID> <NEW_HRID>` — rename HRID and heading
 - `req move <HRID> <PATH>` — move file to a new path, relative to the root; the path must be a `.md` file inside the root, outside `.req`, and give an HRID of an allowed kind
 - `req delete <HRID> [--cascade|--orphan] [--dry-run] [--yes]` — delete with safety flags
-
-### diagnose
-
-```
-req diagnose paths
-```
-
-Reports files that are not at their canonical paths (namespaces/path mode aware).
 
 ### complete
 

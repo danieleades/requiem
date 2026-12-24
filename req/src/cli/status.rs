@@ -160,7 +160,10 @@ impl Command {
                 println!("{}", "Run 'req review' to investigate suspect links.".dim());
             }
             if path_issues > 0 {
-                println!("{}", "Run 'req diagnose paths' to see path details.".dim());
+                println!(
+                    "{}",
+                    "Run 'req validate --check paths' to see path details.".dim()
+                );
             }
         }
     }

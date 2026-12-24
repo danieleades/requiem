@@ -72,7 +72,6 @@
     - [CLI-SYS-020: Status Dashboard CLI Command](./requirements/CLI/SYS/020.md)
     - [CLI-SYS-021: HRID Correction Command (Sync)](./requirements/CLI/SYS/021.md)
     - [CLI-SYS-022: Create Requirement Command](./requirements/CLI/SYS/022.md)
-    - [CLI-SYS-023: Path Diagnostics Command](./requirements/CLI/SYS/023.md)
     - [CLI-SYS-024: Delete Requirement Command](./requirements/CLI/SYS/024.md)
     - [CLI-SYS-025: Move Requirement Command](./requirements/CLI/SYS/025.md)
     - [CLI-SYS-026: Rename Requirement Command](./requirements/CLI/SYS/026.md)
