@@ -4,6 +4,8 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
     fmt,
+    fs::File,
+    io::{self, BufReader},
     path::{Path, PathBuf},
 };
 
@@ -14,6 +16,7 @@ use super::{Directory, DisallowedKind, DuplicateRequirement, integrity};
 use crate::{
     Requirement,
     domain::{Config, Hrid, Tree, TreeInsertError, requirement::LoadError},
+    storage::MarkdownRequirement,
 };
 
 /// Error type for directory loading operations.
@@ -225,7 +228,7 @@ pub(super) fn load(root: PathBuf, ignored: &[PathBuf]) -> Result<Loaded, Directo
 
     let results: Vec<_> = md_paths
         .par_iter()
-        .map(|path| try_load_requirement(path, &root, &config))
+        .map(|path| load_requirement(path))
         .collect();
 
     let mut requirements = Vec::with_capacity(results.len());
@@ -300,7 +303,7 @@ pub(super) fn load(root: PathBuf, ignored: &[PathBuf]) -> Result<Loaded, Directo
 /// default configuration. A config file that exists but cannot be read or
 /// parsed is an error: silently falling back to defaults would flip settings
 /// such as `subfolders_are_namespaces` and reinterpret the whole store.
-pub(super) fn load_config(root: &Path) -> Result<Config, DirectoryLoadError> {
+fn load_config(root: &Path) -> Result<Config, DirectoryLoadError> {
     let path = root.join(".req/config.toml");
     if path.exists() {
         Config::load(&path).map_err(|message| DirectoryLoadError::InvalidConfig { path, message })
@@ -353,47 +356,28 @@ fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadE
     Ok(paths)
 }
 
-fn try_load_requirement(
-    path: &Path,
-    _root: &Path,
-    config: &Config,
-) -> Result<(Requirement, PathBuf), (PathBuf, LoadError)> {
-    // Load the requirement from the file
-    // The HRID is now read from the frontmatter, not parsed from the path
-    match load_requirement_from_file(path, config) {
-        Ok(req) => Ok((req, path.to_path_buf())),
-        Err(e) => {
+fn load_requirement(path: &Path) -> Result<(Requirement, PathBuf), (PathBuf, LoadError)> {
+    let read = || -> Result<Requirement, LoadError> {
+        let file = File::open(path).map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => LoadError::NotFound,
+            _ => LoadError::Io(error),
+        })?;
+        Ok(MarkdownRequirement::read(&mut BufReader::new(file))?.try_into()?)
+    };
+    match read() {
+        Ok(requirement) => Ok((requirement, path.to_path_buf())),
+        Err(error) => {
             tracing::debug!(
-                "Failed to load requirement from {}: {:?}",
-                path.display(),
-                e
+                "Failed to load requirement from {}: {error:?}",
+                path.display()
             );
-            Err((path.to_path_buf(), e))
+            Err((path.to_path_buf(), error))
         }
     }
 }
 
-fn load_requirement_from_file(path: &Path, _config: &Config) -> Result<Requirement, LoadError> {
-    // Load directly from the file path we found during directory scanning
-    // The HRID is read from the frontmatter within the file
-    use std::{fs::File, io::BufReader};
-
-    use crate::storage::markdown::MarkdownRequirement;
-
-    let file = File::open(path).map_err(|io_error| match io_error.kind() {
-        std::io::ErrorKind::NotFound => LoadError::NotFound,
-        _ => LoadError::Io(io_error),
-    })?;
-
-    let mut reader = BufReader::new(file);
-    let md_req = MarkdownRequirement::read(&mut reader)?;
-    Ok(md_req.try_into()?)
-}
-
 #[cfg(test)]
 mod tests {
-    use std::str::FromStr;
-
     use tempfile::TempDir;
 
     use super::{super::setup_temp_directory, *};
@@ -408,217 +392,52 @@ mod tests {
 
         let loaded = Directory::new(dir.root.clone()).unwrap();
 
-        let mut found = 0;
-        for i in 1..=2 {
-            let hrid = Hrid::from_str(&format!("X-00{i}")).unwrap();
-            let req = Requirement::load(&loaded.root, &hrid, &loaded.config).unwrap();
-            if req.uuid() == r1.uuid() || req.uuid() == r2.uuid() {
-                found += 1;
-            }
-        }
-
-        assert_eq!(found, 2);
-    }
-
-    #[test]
-    fn path_based_mode_kind_in_filename() {
-        let tmp = TempDir::new().expect("failed to create temp dir");
-        let root = tmp.path();
-
-        // Create config with subfolders_are_namespaces = true
-        std::fs::create_dir_all(root.join(".req")).unwrap();
-        std::fs::write(
-            root.join(".req/config.toml"),
-            "_version = \"1\"\nsubfolders_are_namespaces = true\n",
-        )
-        .unwrap();
-
-        // Create directory structure and requirement file in path-based format
-        std::fs::create_dir_all(root.join("SYSTEM/AUTH/REQ")).unwrap();
-
-        std::fs::write(
-            root.join("SYSTEM/AUTH/REQ/001.md"),
-            r"---
-_version: '1'
-uuid: 12345678-1234-1234-1234-123456789012
-created: 2025-01-01T00:00:00Z
----
-# SYSTEM-AUTH-REQ-001 Test requirement
-",
-        )
-        .unwrap();
-
-        // Load all requirements
-        let dir = Directory::new(root.to_path_buf()).unwrap();
-
-        // Should be able to load the requirement with the correct HRID using
-        // config
-        let hrid = Hrid::try_from("SYSTEM-AUTH-REQ-001").unwrap();
-        let req = Requirement::load(root, &hrid, &dir.config).unwrap();
-        assert_eq!(req.hrid(), &hrid);
-    }
-
-    #[test]
-    fn path_based_mode_kind_in_parent_folder() {
-        let tmp = TempDir::new().expect("failed to create temp dir");
-        let root = tmp.path();
-
-        // Create config with subfolders_are_namespaces = true
-        std::fs::create_dir_all(root.join(".req")).unwrap();
-        std::fs::write(
-            root.join(".req/config.toml"),
-            "_version = \"1\"\nsubfolders_are_namespaces = true\n",
-        )
-        .unwrap();
-
-        // Create directory structure with KIND as parent folder
-        std::fs::create_dir_all(root.join("SYSTEM/AUTH/USR")).unwrap();
-
-        // Create a requirement file with numeric filename
-        std::fs::write(
-            root.join("SYSTEM/AUTH/USR/001.md"),
-            r"---
-_version: '1'
-uuid: 12345678-1234-1234-1234-123456789013
-created: 2025-01-01T00:00:00Z
----
-# SYSTEM-AUTH-USR-001 Test requirement
-",
-        )
-        .unwrap();
-
-        // Load all requirements
-        let _dir = Directory::new(root.to_path_buf()).unwrap();
-
-        // Verify the requirement was loaded with correct HRID (KIND from parent
-        // folder)
-        let hrid = Hrid::try_from("SYSTEM-AUTH-USR-001").unwrap();
-        // The requirement should have been loaded from system/auth/USR/001.md
-        // during load_all We verify it exists by checking the file was found
-        let loaded_path = root.join("SYSTEM/AUTH/USR/001.md");
-        assert!(loaded_path.exists());
-
-        // Verify the requirement can be read directly from the file
-        {
-            use std::{fs::File, io::BufReader};
-
-            use crate::storage::markdown::MarkdownRequirement;
-            let file = File::open(&loaded_path).unwrap();
-            let mut reader = BufReader::new(file);
-            let md_req = MarkdownRequirement::read(&mut reader).unwrap();
-            let req: Requirement = md_req.try_into().unwrap();
-            assert_eq!(req.hrid(), &hrid);
+        for requirement in [r1, r2] {
+            let view = loaded.find_by_hrid(requirement.hrid()).unwrap();
+            assert_eq!(*view.uuid, requirement.uuid());
         }
     }
 
     #[test]
-    fn path_based_mode_saves_in_subdirectories() {
-        let tmp = TempDir::new().expect("failed to create temp dir");
+    fn path_based_mode_uses_subdirectories() {
+        let tmp = TempDir::new().unwrap();
         let root = tmp.path();
-
-        // Create config with subfolders_are_namespaces = true
-        std::fs::create_dir_all(root.join(".req")).unwrap();
+        std::fs::create_dir(root.join(".req")).unwrap();
         std::fs::write(
             root.join(".req/config.toml"),
             "_version = \"1\"\nsubfolders_are_namespaces = true\n",
         )
         .unwrap();
+        let hrid = add_namespaced(root);
 
-        // Load directory
-        let dir = Directory::new(root.to_path_buf()).unwrap();
-
-        // Add a requirement with namespace
-        let hrid = Hrid::from_str("SYSTEM-AUTH-REQ-001").unwrap();
-        let req = Requirement::new(
-            hrid.clone(),
-            "Test Title".to_string(),
-            "Test content".to_string(),
-        );
-
-        // Save using config
-        req.save(root, &dir.config).unwrap();
-
-        // File should be created at system/auth/REQ/001.md
-        assert!(root.join("SYSTEM/AUTH/REQ/001.md").exists());
-
-        // Should be able to reload it using config
-        let loaded = Requirement::load(root, &hrid, &dir.config).unwrap();
-        assert_eq!(loaded.hrid(), &hrid);
+        let path = root.join("SYSTEM/AUTH/REQ/001.md");
+        let reloaded = Directory::new(root.to_path_buf()).unwrap();
+        assert_eq!(reloaded.path_for(&hrid), Some(path.as_path()));
     }
 
     #[test]
     fn filename_based_mode_ignores_folder_structure() {
-        let tmp = TempDir::new().expect("failed to create temp dir");
+        let tmp = TempDir::new().unwrap();
         let root = tmp.path();
+        let hrid = add_namespaced(root);
 
-        // Create config with subfolders_are_namespaces = false (default)
-        std::fs::create_dir_all(root.join(".req")).unwrap();
-        std::fs::write(root.join(".req/config.toml"), "_version = \"1\"\n").unwrap();
-
-        // Create nested directory structure
-        std::fs::create_dir_all(root.join("some/random/path")).unwrap();
-
-        // Create a requirement with full HRID in filename
-        std::fs::write(
-            root.join("some/random/path/system-auth-REQ-001.md"),
-            r"---
-_version: '1'
-uuid: 12345678-1234-1234-1234-123456789014
-created: 2025-01-01T00:00:00Z
----
-# SYSTEM-AUTH-REQ-001 Test requirement
-",
-        )
-        .unwrap();
-
-        // Load all requirements
-        let _dir = Directory::new(root.to_path_buf()).unwrap();
-
-        // Verify the requirement was loaded with HRID from filename, not path
-        // (The file is in some/random/path/ but the HRID comes from the
-        // filename)
-        let hrid = Hrid::try_from("SYSTEM-AUTH-REQ-001").unwrap();
-        // The requirement should have been loaded from the nested path during
-        // load_all We verify it exists by checking it can be found in the
-        // directory structure
-        let loaded_path = root.join("some/random/path/system-auth-REQ-001.md");
-        assert!(loaded_path.exists());
-
-        // Verify the requirement can be read directly from the file
-        {
-            use std::{fs::File, io::BufReader};
-
-            use crate::storage::markdown::MarkdownRequirement;
-            let file = File::open(&loaded_path).unwrap();
-            let mut reader = BufReader::new(file);
-            let md_req = MarkdownRequirement::read(&mut reader).unwrap();
-            let req: Requirement = md_req.try_into().unwrap();
-            assert_eq!(req.hrid(), &hrid);
-        }
+        // Saved in the root, but loaded from anywhere
+        let nested = root.join("some/random/path/system-auth-REQ-001.md");
+        std::fs::create_dir_all(nested.parent().unwrap()).unwrap();
+        std::fs::rename(root.join("SYSTEM-AUTH-REQ-001.md"), &nested).unwrap();
+        let reloaded = Directory::new(root.to_path_buf()).unwrap();
+        assert_eq!(reloaded.path_for(&hrid), Some(nested.as_path()));
     }
 
-    #[test]
-    fn filename_based_mode_saves_in_root() {
-        let tmp = TempDir::new().expect("failed to create temp dir");
-        let root = tmp.path();
-
-        // Create default config (filename-based)
-        std::fs::create_dir_all(root.join(".req")).unwrap();
-        std::fs::write(root.join(".req/config.toml"), "_version = \"1\"\n").unwrap();
-
-        // Load directory
-        let dir = Directory::new(root.to_path_buf()).unwrap();
-
-        // Add a requirement with namespace
-        let hrid = Hrid::from_str("SYSTEM-AUTH-REQ-001").unwrap();
-        let req = Requirement::new(hrid, "Test Title".to_string(), "Test content".to_string());
-
-        // Save using config
-        req.save(root, &dir.config).unwrap();
-
-        // File should be created in root with full HRID
-        assert!(root.join("SYSTEM-AUTH-REQ-001.md").exists());
-        assert!(!root.join("system/auth/REQ-001.md").exists());
+    /// Save `SYSTEM-AUTH-REQ-001` in the root.
+    fn add_namespaced(root: &Path) -> Hrid {
+        let mut dir = Directory::new(root.to_path_buf()).unwrap();
+        let namespace = vec!["SYSTEM".to_string(), "AUTH".to_string()];
+        let requirement = dir
+            .add_requirement_with_namespace(namespace, "REQ", String::new())
+            .unwrap();
+        dir.flush().unwrap();
+        requirement.hrid().clone()
     }
 
     #[test]

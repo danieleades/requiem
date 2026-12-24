@@ -6,8 +6,7 @@
 //! (`content` submodule).
 
 use std::{
-    fs::File,
-    io::{self, BufRead, BufReader, Write},
+    io::{self, BufRead, Write},
     path::Path,
 };
 
@@ -107,31 +106,6 @@ impl MarkdownRequirement {
         })
     }
 
-    /// Writes the requirement to a file path constructed using the given
-    /// config.
-    ///
-    /// The path construction respects the `subfolders_are_namespaces` setting:
-    /// - If `false`: file is saved as `root/FULL-HRID.md`
-    /// - If `true`: file is saved as `root/namespace/folders/KIND-ID.md`
-    ///
-    /// Parent directories are created automatically if they don't exist.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the file cannot be created or written to.
-    pub fn save(&self, root: &Path, config: &crate::domain::Config) -> io::Result<()> {
-        use crate::storage::construct_path_from_hrid;
-
-        let file_path = construct_path_from_hrid(
-            root,
-            &self.hrid,
-            config.subfolders_are_namespaces,
-            config.digits(),
-        );
-
-        self.save_to_path(&file_path, config.digits())
-    }
-
     /// Writes the requirement to a specific file path.
     ///
     /// Parent directories are created automatically if they don't exist.
@@ -170,38 +144,6 @@ impl MarkdownRequirement {
 
         tmp.persist(file_path).map_err(|e| e.error)?;
         Ok(())
-    }
-
-    /// Reads a requirement using the given configuration.
-    ///
-    /// The path construction respects the `subfolders_are_namespaces` setting:
-    /// - If `false`: loads from `root/FULL-HRID.md`
-    /// - If `true`: loads from `root/namespace/folders/KIND-ID.md`
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the file cannot be read or parsed.
-    pub fn load(
-        root: &Path,
-        hrid: &Hrid,
-        config: &crate::domain::Config,
-    ) -> Result<Self, LoadError> {
-        use crate::storage::construct_path_from_hrid;
-
-        let file_path = construct_path_from_hrid(
-            root,
-            hrid,
-            config.subfolders_are_namespaces,
-            config.digits(),
-        );
-
-        let file = File::open(&file_path).map_err(|io_error| match io_error.kind() {
-            io::ErrorKind::NotFound => LoadError::NotFound,
-            _ => LoadError::Io(io_error),
-        })?;
-
-        let mut reader = BufReader::new(file);
-        Self::read(&mut reader)
     }
 }
 
@@ -579,35 +521,6 @@ created: not-a-date
     }
 
     #[test]
-    fn save_and_load() {
-        let temp_dir = TempDir::new().unwrap();
-        let frontmatter = create_test_frontmatter();
-        let hrid = req_hrid();
-        let title = "Saved content".to_string();
-        let body = "Some body text".to_string();
-
-        let requirement = MarkdownRequirement {
-            frontmatter: frontmatter.clone(),
-            hrid: hrid.clone(),
-            title: title.clone(),
-            body: body.clone(),
-        };
-
-        // Test save
-        let config = crate::domain::Config::default();
-        let save_result = requirement.save(temp_dir.path(), &config);
-        assert!(save_result.is_ok());
-
-        // Test load
-        let loaded_requirement =
-            MarkdownRequirement::load(temp_dir.path(), &hrid, &config).unwrap();
-        assert_eq!(loaded_requirement.hrid, hrid);
-        assert_eq!(loaded_requirement.title, title);
-        assert_eq!(loaded_requirement.body, body);
-        assert_eq!(loaded_requirement.frontmatter, frontmatter);
-    }
-
-    #[test]
     fn save_to_path_overwrite_leaves_single_file() {
         let temp_dir = TempDir::new().unwrap();
         let path = temp_dir.path().join("REQ-001.md");
@@ -689,14 +602,6 @@ created: not-a-date
         assert!(result.is_err());
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.contains("original body"));
-    }
-
-    #[test]
-    fn load_nonexistent_file() {
-        let temp_dir = TempDir::new().unwrap();
-        let config = crate::domain::Config::default();
-        let result = MarkdownRequirement::load(temp_dir.path(), &req_hrid(), &config);
-        assert!(matches!(result, Err(LoadError::NotFound)));
     }
 
     #[test]
@@ -785,9 +690,7 @@ Just plain text without a heading
 
     #[test]
     fn round_trip_preserves_indentation() {
-        let temp_dir = TempDir::new().unwrap();
         let frontmatter = create_test_frontmatter();
-        let hrid = req_hrid();
         let title = "Code Example".to_string();
         let body = "Here's a code block:\n\n    fn main() {\n        println!(\"hello\");\n    \
                     }\n\nAnd a list:\n\n- Item 1\n  - Sub item\n- Item 2"
@@ -795,15 +698,14 @@ Just plain text without a heading
 
         let requirement = MarkdownRequirement {
             frontmatter,
-            hrid: hrid.clone(),
+            hrid: req_hrid(),
             title,
             body: body.clone(),
         };
 
-        // Save and reload
-        let config = crate::domain::Config::default();
-        requirement.save(temp_dir.path(), &config).unwrap();
-        let loaded = MarkdownRequirement::load(temp_dir.path(), &hrid, &config).unwrap();
+        let mut bytes = Vec::new();
+        requirement.write(&mut bytes, 3).unwrap();
+        let loaded = MarkdownRequirement::read(&mut bytes.as_slice()).unwrap();
 
         // Verify indentation is preserved
         assert_eq!(loaded.body, body);

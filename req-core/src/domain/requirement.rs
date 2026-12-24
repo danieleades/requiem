@@ -190,21 +190,6 @@ impl Requirement {
         &self.content.tags
     }
 
-    /// Set the tags on the requirement.
-    ///
-    /// this replaces any existing tags.
-    pub fn set_tags(&mut self, tags: BTreeSet<String>) {
-        self.content.tags = tags;
-    }
-
-    /// Add a tag to the requirement.
-    ///
-    /// returns 'true' if a new tag was inserted, or 'false' if it was already
-    /// present.
-    pub fn add_tag(&mut self, tag: String) -> bool {
-        self.content.tags.insert(tag)
-    }
-
     /// The human-readable identifier for this requirement.
     ///
     /// In normal usage these should be stable
@@ -234,60 +219,6 @@ impl Requirement {
     #[must_use]
     pub fn fingerprint(&self) -> String {
         self.content.fingerprint()
-    }
-
-    /// Add a parent to the requirement, keyed by UUID.
-    pub fn add_parent(&mut self, parent_id: Uuid, parent_info: Parent) -> Option<Parent> {
-        self.metadata.parents.insert(parent_id, parent_info)
-    }
-
-    /// Return an iterator over the requirement's 'parents'
-    pub fn parents(&self) -> impl Iterator<Item = (Uuid, &Parent)> {
-        self.metadata
-            .parents
-            .iter()
-            .map(|(&id, parent)| (id, parent))
-    }
-
-    /// Return a mutable iterator over the requirement's 'parents'
-    pub fn parents_mut(&mut self) -> impl Iterator<Item = (Uuid, &mut Parent)> {
-        self.metadata
-            .parents
-            .iter_mut()
-            .map(|(&id, parent)| (id, parent))
-    }
-
-    /// Reads a requirement using the given configuration.
-    ///
-    /// The path construction respects the `subfolders_are_namespaces` setting:
-    /// - If `false`: loads from `root/FULL-HRID.md`
-    /// - If `true`: loads from `root/namespace/folders/KIND-ID.md`
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the file does not exist, cannot be read from, or has
-    /// malformed YAML frontmatter.
-    pub fn load(
-        root: &Path,
-        hrid: &Hrid,
-        config: &crate::domain::Config,
-    ) -> Result<Self, LoadError> {
-        Ok(MarkdownRequirement::load(root, hrid, config)?.try_into()?)
-    }
-
-    /// Writes the requirement using the given configuration.
-    ///
-    /// The path construction respects the `subfolders_are_namespaces` setting:
-    /// - If `false`: file is saved as `root/FULL-HRID.md`
-    /// - If `true`: file is saved as `root/namespace/folders/KIND-ID.md`
-    ///
-    /// Parent directories are created automatically if they don't exist.
-    ///
-    /// # Errors
-    ///
-    /// This method returns an error if the path cannot be written to.
-    pub fn save(&self, root: &Path, config: &crate::domain::Config) -> io::Result<()> {
-        MarkdownRequirement::from(self.clone()).save(root, config)
     }
 
     /// Save this requirement to a specific file path.

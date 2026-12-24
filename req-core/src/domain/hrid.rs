@@ -2,8 +2,6 @@
 
 use std::{fmt, num::NonZeroUsize, ops::Deref, str::FromStr};
 
-use non_empty_string::NonEmptyString;
-
 /// A validated namespace segment (allows lowercase/mixed-case alphabetic).
 ///
 /// Used for HRID namespace segments to allow human-friendly names like `auth`,
@@ -84,7 +82,7 @@ impl FromStr for NamespaceSegment {
 /// Used for HRID kinds (e.g., `USR`, `SYS`) to ensure they conform to the
 /// required uppercase format.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct KindString(NonEmptyString);
+pub struct KindString(String);
 
 impl KindString {
     /// Creates a new `KindString` from a string.
@@ -94,21 +92,17 @@ impl KindString {
     /// Returns `InvalidKindError` if the string is empty or contains
     /// characters other than uppercase letters (A-Z).
     pub fn new(s: String) -> Result<Self, InvalidKindError> {
-        // Check non-empty
-        let non_empty = NonEmptyString::new(s.clone()).map_err(|_| InvalidKindError(s.clone()))?;
-
-        // Check all characters are uppercase ASCII letters
-        if !s.chars().all(|c| c.is_ascii_uppercase()) {
+        if s.is_empty() || !s.chars().all(|c| c.is_ascii_uppercase()) {
             return Err(InvalidKindError(s));
         }
 
-        Ok(Self(non_empty))
+        Ok(Self(s))
     }
 
     /// Returns the string slice.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        self.0.as_str()
+        &self.0
     }
 }
 
@@ -130,7 +124,7 @@ impl TryFrom<&str> for KindString {
 
 impl AsRef<str> for KindString {
     fn as_ref(&self) -> &str {
-        self.0.as_str()
+        &self.0
     }
 }
 
@@ -138,7 +132,7 @@ impl Deref for KindString {
     type Target = str;
 
     fn deref(&self) -> &Self::Target {
-        self.0.as_str()
+        &self.0
     }
 }
 
@@ -337,10 +331,6 @@ pub enum Error {
     /// Invalid ID value in HRID (non-numeric or zero).
     #[error("Invalid ID in HRID '{0}': expected a non-zero integer, got {1}")]
     Id(String, String),
-
-    /// ID cannot be zero.
-    #[error("Invalid ID: cannot be zero")]
-    ZeroId,
 
     /// Invalid kind string (not uppercase alphabetic).
     #[error(transparent)]
