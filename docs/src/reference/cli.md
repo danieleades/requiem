@@ -74,11 +74,11 @@ Creates or removes parent-child relationships. Multiple parents per child are su
 
 ```
 req review [--child <HRID>] [--parent <HRID>] [--kind <KIND>] [--quiet]
-req review --accept --child <HRID> --parent <HRID> [--yes]
-req review --accept --all [--child <HRID>] [--parent <HRID>] [--kind <KIND>] [--yes]
+req review --accept --child <HRID> --parent <HRID> [--dry-run] [--yes]
+req review --accept --all [--child <HRID>] [--parent <HRID>] [--kind <KIND>] [--dry-run] [--yes]
 ```
 
-Lists suspect links (fingerprint drift or missing parents). Exits `2` when suspects exist. Use `--accept` to update fingerprints after review, either for one link (`--child` and `--parent`) or for every suspect link matching the filters (`--all`). `req suspect` is a deprecated alias.
+Lists suspect links (fingerprint drift or missing parents). Exits `2` when suspects exist. Use `--accept` to update fingerprints after review, either for one link (`--child` and `--parent`) or for every suspect link matching the filters (`--all`). Add `--dry-run` to list the links without changing them. `req suspect` is a deprecated alias.
 
 Exit codes with `--accept`:
 

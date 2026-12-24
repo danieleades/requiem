@@ -92,6 +92,35 @@ fn accept_all_only_accepts_links_matching_the_filter() {
 }
 
 #[test]
+fn dry_run_lists_links_without_accepting_them() {
+    let tmp = suspect_store();
+    for (args, expected) in [
+        (
+            &["--all"][..],
+            "Would accept 3 suspect links across 3 files:",
+        ),
+        // `--yes` must not override it.
+        (&["--all", "--yes", "--kind", "TST"], "TST-001 ← USR-001"),
+        (
+            &["--child", "SYS-001", "--parent", "USR-001"],
+            "SYS-001 ← USR-001",
+        ),
+    ] {
+        let args = [&["review", "--accept", "--dry-run"], args].concat();
+        let output = req(tmp.path(), &args);
+        assert_code(&output, 2);
+        assert!(stdout(&output).contains(expected), "{}", stdout(&output));
+        assert_eq!(suspects(tmp.path()).len(), 3, "{args:?}");
+    }
+
+    let output = req(
+        clean_store().path(),
+        &["review", "--accept", "--all", "--dry-run"],
+    );
+    assert_code(&output, 0);
+}
+
+#[test]
 fn accept_all_with_no_matching_links_changes_nothing() {
     let tmp = suspect_store();
     let output = req(
