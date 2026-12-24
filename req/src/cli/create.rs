@@ -18,6 +18,8 @@ pub struct Command {
     /// - 'USR' creates a requirement with kind USR and no namespace
     /// - 'SYSTEM-AUTH-USR' creates a requirement with namespace [SYSTEM, AUTH]
     ///   and kind USR
+    ///
+    /// The kind is converted to uppercase; the namespace keeps its case.
     kind: String,
 
     /// The human-readable IDs of the parent requirements.
@@ -47,30 +49,18 @@ impl Command {
             (None, None) => String::new(),
         };
 
-        // Parse kind string as dash-separated tokens (CLI boundary - normalize
-        // to uppercase)
-        let tokens: nonempty::NonEmpty<String> = {
-            let parts: Vec<String> = self
-                .kind
-                .split('-')
-                .map(|s| s.trim().to_uppercase())
-                .collect();
-            nonempty::NonEmpty::from_vec(parts)
-                .ok_or_else(|| anyhow::anyhow!("kind must contain at least one token"))?
-        };
+        // The last token is the kind, everything before it is the namespace.
+        let mut namespace: Vec<String> = self
+            .kind
+            .split('-')
+            .map(|token| token.trim().to_string())
+            .collect();
+        let kind = namespace
+            .pop()
+            .expect("split yields at least one token")
+            .to_uppercase();
 
-        // Last token is the kind, everything before is the namespace
-        let (namespace, kind) = {
-            let mut parts: Vec<String> = tokens.into();
-            let kind = parts.pop().expect("nonempty has at least one element");
-            (parts, kind)
-        };
-
-        let requirement = if namespace.is_empty() {
-            directory.add_requirement(&kind, content)?
-        } else {
-            directory.add_requirement_with_namespace(namespace, &kind, content)?
-        };
+        let requirement = directory.add_requirement_with_namespace(namespace, &kind, content)?;
 
         for parent in &self.parent {
             // TODO: the linkage should be done before the requirement is saved

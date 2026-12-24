@@ -11,7 +11,7 @@ use crate::server::ReqMcpServer;
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateRequirementParams {
-    /// Optional namespace segments (upper-case) preceding the kind.
+    /// Optional namespace segments preceding the kind.
     #[serde(default)]
     pub namespace: Vec<String>,
     /// Requirement kind, e.g. "USR".

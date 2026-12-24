@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `req review --accept` exits `2` when links can't be accepted because their parent is missing, and `64` when the given link doesn't exist or the selection is incomplete ([#76](https://github.com/danieleades/requiem/issues/76))
 - `req link` and `req create --parent` name an unknown requirement by its HRID, instead of printing its internal representation
 - `req config set allow_unrecognised` works, instead of rejecting the key
+- `req create` keeps the case of the namespace, and uppercases only the kind
 
 ### Fixed
 
