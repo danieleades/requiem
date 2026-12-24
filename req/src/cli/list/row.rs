@@ -2,12 +2,10 @@
 
 use std::{
     cmp::Ordering,
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashSet, VecDeque},
 };
 
-use uuid::Uuid;
-
-use super::{entry::Entry, filter::Filters, SortField, View};
+use super::{entry::Entries, filter::Filters, SortField};
 
 /// Relationship of a row to the primary targets.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -26,93 +24,124 @@ pub(super) struct Row {
 }
 
 pub(super) fn produce_base_rows(
-    entries: &[Entry],
+    entries: &Entries,
     filters: &Filters,
-    target_indices: &[usize],
+    targets: &[usize],
 ) -> Vec<Row> {
-    let mut rows = Vec::<Row>::new();
-
-    let mut indices = target_indices.to_vec();
-
-    if filters.any() {
-        indices.retain(|idx| filters.matches(&entries[*idx]));
-    }
-
-    for index in indices {
-        rows.push(Row {
+    targets
+        .iter()
+        .filter(|&&index| filters.matches(&entries[index]))
+        .map(|&index| Row {
             index,
             direction: Direction::None,
             depth: 0,
-        });
-    }
-
-    rows
+        })
+        .collect()
 }
 
+/// Resolve the `--depth` option, where 0 means unlimited.
 pub(super) fn resolve_depth(depth: Option<usize>, default: usize) -> usize {
     depth.map_or(default, |value| if value == 0 { usize::MAX } else { value })
 }
 
+/// Rows for the requirements related to the targets in one direction.
 pub(super) fn produce_direction_rows(
-    view: View,
-    entries: &[Entry],
-    index_by_uuid: &HashMap<Uuid, usize>,
+    entries: &Entries,
     filters: &Filters,
-    target_indices: &[usize],
-    depth: Option<usize>,
+    targets: &[usize],
+    direction: Direction,
+    limit: usize,
 ) -> Vec<Row> {
-    let direction = match view {
-        View::Parents | View::Ancestors => Direction::Up,
-        View::Children | View::Descendants => Direction::Down,
-        _ => unreachable!("directional view expected"),
-    };
-
-    let default_depth = match view {
-        View::Parents | View::Children => 1,
-        View::Ancestors | View::Descendants => usize::MAX,
-        _ => unreachable!("directional view expected"),
-    };
-
-    let limit = resolve_depth(depth, default_depth);
-
-    let rows = traverse(
-        target_indices.iter().copied(),
-        entries,
-        index_by_uuid,
-        limit,
-        direction,
-    );
-
-    rows.into_iter()
-        .filter(|row| filters.matches(&entries[row.index]))
-        .collect()
+    let mut rows = traverse(entries, targets, direction, limit);
+    rows.retain(|row| filters.matches(&entries[row.index]));
+    rows
 }
 
+/// Rows for the tree view, parents before their children. Each requirement is
+/// shown once. Without targets, the tree starts from requirements that have no
+/// parents.
 pub(super) fn produce_tree_rows(
-    entries: &[Entry],
-    index_by_uuid: &HashMap<Uuid, usize>,
+    entries: &Entries,
     filters: &Filters,
-    target_indices: &[usize],
-    depth: Option<usize>,
+    targets: &[usize],
+    limit: usize,
 ) -> Vec<Row> {
-    // Depth-first traversal for tree rendering
-    #[allow(clippy::too_many_arguments)]
-    fn dfs(
-        index: usize,
-        depth: usize,
-        limit: usize,
-        direction: Direction,
-        entries: &[Entry],
-        index_by_uuid: &HashMap<Uuid, usize>,
-        seen: &mut HashSet<usize>,
-        rows: &mut Vec<Row>,
-        filters: &Filters,
-    ) {
-        if limit != usize::MAX && depth > limit {
-            return;
-        }
+    let roots: Vec<usize> = if targets.is_empty() {
+        (0..entries.len())
+            .filter(|&index| entries[index].parents.is_empty())
+            .collect()
+    } else {
+        targets.to_vec()
+    };
+
+    let mut rows = Vec::new();
+    let mut seen = HashSet::new();
+
+    // Depth-first. Rows are pushed in reverse so that they are popped in order.
+    let mut stack: Vec<(usize, usize)> = roots.into_iter().rev().map(|index| (index, 0)).collect();
+    while let Some((index, depth)) = stack.pop() {
         if !seen.insert(index) {
-            return;
+            continue;
+        }
+
+        rows.push(Row {
+            index,
+            direction: if depth == 0 {
+                Direction::None
+            } else {
+                Direction::Down
+            },
+            depth,
+        });
+
+        if depth < limit {
+            stack.extend(
+                entries
+                    .related(index, Direction::Down)
+                    .rev()
+                    .filter(|&child| filters.matches(&entries[child]) || depth + 1 < limit)
+                    .map(|child| (child, depth + 1)),
+            );
+        }
+    }
+
+    rows.retain(|row| row.depth == 0 || filters.matches(&entries[row.index]));
+    rows
+}
+
+/// Add the requirements around each row, up to `depth` links away.
+pub(super) fn augment_with_context(
+    entries: &Entries,
+    mut rows: Vec<Row>,
+    depth: usize,
+) -> Vec<Row> {
+    let mut seen: HashSet<usize> = rows.iter().map(|row| row.index).collect();
+
+    let mut related = Vec::new();
+    for row in &rows {
+        for direction in [Direction::Up, Direction::Down] {
+            related.extend(traverse(entries, &[row.index], direction, depth));
+        }
+    }
+
+    rows.extend(related.into_iter().filter(|row| seen.insert(row.index)));
+    rows
+}
+
+/// Walk breadth-first from the targets, up to `limit` links away. The targets
+/// are not included unless they are related to each other.
+fn traverse(entries: &Entries, targets: &[usize], direction: Direction, limit: usize) -> Vec<Row> {
+    let mut seen = HashSet::new();
+    let mut rows = Vec::new();
+
+    let mut queue: VecDeque<(usize, usize)> = targets
+        .iter()
+        .flat_map(|&target| entries.related(target, direction))
+        .map(|index| (index, 1))
+        .collect();
+    while let Some((index, depth)) = queue.pop_front() {
+        if !seen.insert(index) {
+            continue;
         }
 
         rows.push(Row {
@@ -121,234 +150,32 @@ pub(super) fn produce_tree_rows(
             depth,
         });
 
-        if limit != usize::MAX && depth == limit {
-            return;
-        }
-
-        // Recursively visit children
-        for child in &entries[index].children {
-            if let Some(&child_idx) = index_by_uuid.get(&child.uuid)
-                && (filters.matches(&entries[child_idx]) || depth + 1 < limit)
-            {
-                dfs(
-                    child_idx,
-                    depth + 1,
-                    limit,
-                    Direction::Down,
-                    entries,
-                    index_by_uuid,
-                    seen,
-                    rows,
-                    filters,
-                );
-            }
+        if depth < limit {
+            queue.extend(
+                entries
+                    .related(index, direction)
+                    .map(|next| (next, depth + 1)),
+            );
         }
     }
-
-    let seeds = if target_indices.is_empty() {
-        // Find all root requirements (those with no parents)
-        (0..entries.len())
-            .filter(|&idx| entries[idx].parents.is_empty())
-            .collect()
-    } else {
-        target_indices.to_vec()
-    };
-
-    let limit = resolve_depth(depth, usize::MAX);
-    let mut rows = Vec::new();
-    let mut seen = HashSet::new();
-
-    // Start DFS from each seed
-    for &seed in &seeds {
-        dfs(
-            seed,
-            0,
-            limit,
-            Direction::None,
-            entries,
-            index_by_uuid,
-            &mut seen,
-            &mut rows,
-            filters,
-        );
-    }
-
-    // Apply filters to the results
-    rows.retain(|row| filters.matches(&entries[row.index]) || row.depth == 0);
 
     rows
 }
 
-pub(super) fn augment_with_context(
-    entries: &[Entry],
-    index_by_uuid: &HashMap<Uuid, usize>,
-    mut rows: Vec<Row>,
-    depth: usize,
-) -> Vec<Row> {
-    if depth == 0 {
-        return rows;
-    }
+pub(super) fn apply_sort(rows: &mut [Row], entries: &Entries, field: SortField, digits: usize) {
+    let hrid = |row: &Row| entries[row.index].hrid.display(digits).to_string();
 
-    let existing: HashSet<usize> = rows.iter().map(|row| row.index).collect();
-
-    let mut additional = Vec::new();
-
-    for row in &rows {
-        let seeds = std::iter::once(row.index);
-        let parents = traverse(seeds.clone(), entries, index_by_uuid, depth, Direction::Up);
-        let children = traverse(seeds, entries, index_by_uuid, depth, Direction::Down);
-
-        for rel_row in parents.into_iter().chain(children) {
-            if existing.contains(&rel_row.index) {
-                continue;
-            }
-            if additional
-                .iter()
-                .any(|existing_row: &Row| existing_row.index == rel_row.index)
-            {
-                continue;
-            }
-            additional.push(rel_row);
+    rows.sort_by(|a, b| {
+        let (entry_a, entry_b) = (&entries[a.index], &entries[b.index]);
+        match field {
+            SortField::Hrid => Ordering::Equal,
+            SortField::Kind => entry_a.hrid.kind().cmp(entry_b.hrid.kind()),
+            SortField::Title => entry_a.title.cmp(&entry_b.title),
+            SortField::Created => entry_a.created.cmp(&entry_b.created),
         }
-    }
-
-    rows.extend(additional);
-    rows
-}
-
-fn traverse<I>(
-    seeds: I,
-    entries: &[Entry],
-    index_by_uuid: &HashMap<Uuid, usize>,
-    depth_limit: usize,
-    direction: Direction,
-) -> Vec<Row>
-where
-    I: IntoIterator<Item = usize>,
-{
-    let mut seen = HashSet::<usize>::new();
-    let mut queue = VecDeque::<(usize, usize)>::new();
-
-    for seed in seeds {
-        match direction {
-            Direction::Up => {
-                for parent in &entries[seed].parents {
-                    if let Some(&idx) = index_by_uuid.get(&parent.uuid) {
-                        queue.push_back((idx, 1));
-                    }
-                }
-            }
-            Direction::Down => {
-                for child in &entries[seed].children {
-                    if let Some(&idx) = index_by_uuid.get(&child.uuid) {
-                        queue.push_back((idx, 1));
-                    }
-                }
-            }
-            Direction::None => {}
-        }
-    }
-
-    let mut results = Vec::new();
-    while let Some((index, depth)) = queue.pop_front() {
-        if depth_limit != usize::MAX && depth > depth_limit {
-            continue;
-        }
-        if !seen.insert(index) {
-            continue;
-        }
-
-        results.push(Row {
-            index,
-            direction,
-            depth,
-        });
-
-        if depth_limit != usize::MAX && depth == depth_limit {
-            continue;
-        }
-
-        match direction {
-            Direction::Up => {
-                for parent in &entries[index].parents {
-                    if let Some(&parent_idx) = index_by_uuid.get(&parent.uuid) {
-                        queue.push_back((parent_idx, depth + 1));
-                    }
-                }
-            }
-            Direction::Down => {
-                for child in &entries[index].children {
-                    if let Some(&child_idx) = index_by_uuid.get(&child.uuid) {
-                        queue.push_back((child_idx, depth + 1));
-                    }
-                }
-            }
-            Direction::None => {}
-        }
-    }
-
-    results
-}
-
-pub(super) fn apply_sort(
-    mut rows: Vec<Row>,
-    entries: &[Entry],
-    sort_field: SortField,
-    digits: usize,
-) -> Vec<Row> {
-    rows.sort_by(|a, b| compare_rows(a, b, entries, sort_field, digits));
-    rows
-}
-
-fn compare_rows(
-    a: &Row,
-    b: &Row,
-    entries: &[Entry],
-    sort_field: SortField,
-    digits: usize,
-) -> Ordering {
-    let entry_a = &entries[a.index];
-    let entry_b = &entries[b.index];
-
-    let primary = match sort_field {
-        SortField::Hrid => entry_a
-            .hrid
-            .display(digits)
-            .to_string()
-            .cmp(&entry_b.hrid.display(digits).to_string()),
-        SortField::Kind => entry_a.hrid.kind().cmp(entry_b.hrid.kind()).then_with(|| {
-            entry_a
-                .hrid
-                .display(digits)
-                .to_string()
-                .cmp(&entry_b.hrid.display(digits).to_string())
-        }),
-        SortField::Title => entry_a
-            .title
-            .as_deref()
-            .unwrap_or_default()
-            .cmp(entry_b.title.as_deref().unwrap_or_default())
-            .then_with(|| {
-                entry_a
-                    .hrid
-                    .display(digits)
-                    .to_string()
-                    .cmp(&entry_b.hrid.display(digits).to_string())
-            }),
-        SortField::Created => entry_a.created.cmp(&entry_b.created).then_with(|| {
-            entry_a
-                .hrid
-                .display(digits)
-                .to_string()
-                .cmp(&entry_b.hrid.display(digits).to_string())
-        }),
-    };
-
-    if primary == Ordering::Equal {
-        a.depth.cmp(&b.depth)
-    } else {
-        primary
-    }
+        .then_with(|| hrid(a).cmp(&hrid(b)))
+        .then_with(|| a.depth.cmp(&b.depth))
+    });
 }
 
 /// Number of rows cut off by the limit, not counting rows skipped by
@@ -385,78 +212,77 @@ pub(super) fn apply_offset_limit(
 #[cfg(test)]
 mod tests {
     use super::{
-        super::fixtures::{empty_filters, row, SampleEntries},
+        super::fixtures::{entries, no_filters, CHILD, LEAF, ROOT, SIBLING},
         *,
     };
 
-    #[test]
-    fn produce_direction_rows_walks_graph() {
-        let fixtures = SampleEntries::new();
-        let filters = empty_filters();
-        let target = vec![fixtures.leaf_index()];
+    /// Each row as (index, depth).
+    fn positions(rows: &[Row]) -> Vec<(usize, usize)> {
+        rows.iter().map(|row| (row.index, row.depth)).collect()
+    }
 
-        let parents = produce_direction_rows(
-            View::Ancestors,
-            fixtures.entries(),
-            fixtures.index_map(),
-            &filters,
-            &target,
-            Some(2),
-        );
-        assert_eq!(parents.len(), 2);
-        assert!(parents
-            .iter()
-            .any(|row| { fixtures.entries()[row.index].hrid.display(3).to_string() == "SYS-001" }));
-
-        let children = produce_direction_rows(
-            View::Descendants,
-            fixtures.entries(),
-            fixtures.index_map(),
-            &filters,
-            &[fixtures.root_index()],
-            Some(3),
-        );
-        assert_eq!(children.len(), 2);
-        assert!(children.iter().any(|row| {
-            fixtures.entries()[row.index]
-                .hrid
-                .display(3)
-                .to_string()
-                .contains("USR-007")
-        }));
+    fn kind_filter(kind: &str) -> Filters {
+        Filters {
+            kinds: vec![kind.to_string()],
+            ..no_filters()
+        }
     }
 
     #[test]
-    fn produce_tree_rows_and_context() {
-        let fixtures = SampleEntries::new();
-        let filters = empty_filters();
+    fn direction_rows_follow_links_up_to_the_limit() {
+        let entries = entries();
+        let rows = |target, direction, limit| {
+            positions(&produce_direction_rows(
+                &entries,
+                &no_filters(),
+                &[target],
+                direction,
+                limit,
+            ))
+        };
 
-        let mut rows = produce_tree_rows(
-            fixtures.entries(),
-            fixtures.index_map(),
-            &filters,
-            &[fixtures.root_index()],
-            Some(5),
+        assert_eq!(rows(LEAF, Direction::Up, 1), [(CHILD, 1)]);
+        assert_eq!(rows(LEAF, Direction::Up, 9), [(CHILD, 1), (ROOT, 2)]);
+        assert_eq!(rows(ROOT, Direction::Down, 1), [(CHILD, 1), (SIBLING, 1)]);
+        assert_eq!(
+            rows(ROOT, Direction::Down, 9),
+            [(CHILD, 1), (SIBLING, 1), (LEAF, 2)]
         );
-        assert!(rows.iter().any(|row| row.depth == 2));
+    }
 
-        rows = augment_with_context(
-            fixtures.entries(),
-            fixtures.index_map(),
-            vec![row(fixtures.child_index(), Direction::None, 0)],
-            2,
+    #[test]
+    fn direction_rows_are_filtered_after_walking() {
+        // The leaf is only reachable through a requirement that is filtered
+        // out.
+        let entries = entries();
+        let filters = kind_filter("usr");
+        let rows = produce_direction_rows(&entries, &filters, &[ROOT], Direction::Down, 9);
+        assert_eq!(positions(&rows), [(LEAF, 2)]);
+    }
+
+    #[test]
+    fn tree_rows_put_children_below_their_parent() {
+        let entries = entries();
+        let rows = |targets: &[usize], limit| {
+            positions(&produce_tree_rows(&entries, &no_filters(), targets, limit))
+        };
+
+        let all = [(ROOT, 0), (CHILD, 1), (LEAF, 2), (SIBLING, 1)];
+        assert_eq!(rows(&[], usize::MAX), all);
+        assert_eq!(rows(&[ROOT], usize::MAX), all);
+        assert_eq!(rows(&[], 1), [(ROOT, 0), (CHILD, 1), (SIBLING, 1)]);
+        assert_eq!(rows(&[CHILD], usize::MAX), [(CHILD, 0), (LEAF, 1)]);
+    }
+
+    #[test]
+    fn context_adds_each_neighbour_once() {
+        let entries = entries();
+        let base = produce_base_rows(&entries, &no_filters(), &[CHILD, SIBLING]);
+        let rows = augment_with_context(&entries, base, 1);
+        assert_eq!(
+            positions(&rows),
+            [(CHILD, 0), (SIBLING, 0), (ROOT, 1), (LEAF, 1)]
         );
-
-        assert!(rows
-            .iter()
-            .any(|row| { fixtures.entries()[row.index].hrid.display(3).to_string() == "SYS-001" }));
-        assert!(rows.iter().any(|row| {
-            fixtures.entries()[row.index]
-                .hrid
-                .display(3)
-                .to_string()
-                .contains("USR-007")
-        }));
     }
 
     #[test]
@@ -472,47 +298,25 @@ mod tests {
     }
 
     #[test]
-    fn apply_sort_orders_by_fields() {
-        let fixtures = SampleEntries::new();
-        let entries = fixtures.entries();
-        let rows = vec![
-            row(fixtures.child_index(), Direction::None, 1),
-            row(fixtures.root_index(), Direction::None, 0),
-            row(fixtures.leaf_index(), Direction::None, 2),
-        ];
-
-        let ordered = apply_sort(rows.clone(), entries, SortField::Hrid, 3);
-        assert_eq!(
-            entries[ordered[0].index].hrid.display(3).to_string(),
-            "SYS-001"
-        );
-
-        let ordered_kind = apply_sort(rows.clone(), entries, SortField::Kind, 3);
-        assert_eq!(entries[ordered_kind[0].index].hrid.kind(), "SYS");
-
-        let ordered_title = apply_sort(rows.clone(), entries, SortField::Title, 3);
-        assert_eq!(
-            entries[ordered_title[0].index].title.as_deref(),
-            Some("Child")
-        );
-
-        let ordered_created = apply_sort(rows, entries, SortField::Created, 3);
-        assert_eq!(
-            entries[ordered_created[0].index]
-                .hrid
-                .display(3)
-                .to_string(),
-            "SYS-001"
-        );
+    fn apply_sort_orders_by_each_field() {
+        let entries = entries();
+        for (field, expected) in [
+            (SortField::Hrid, [ROOT, CHILD, SIBLING, LEAF]),
+            (SortField::Kind, [ROOT, CHILD, SIBLING, LEAF]),
+            (SortField::Title, [CHILD, LEAF, ROOT, SIBLING]),
+            (SortField::Created, [LEAF, SIBLING, CHILD, ROOT]),
+        ] {
+            let mut rows =
+                produce_base_rows(&entries, &no_filters(), &[SIBLING, LEAF, CHILD, ROOT]);
+            apply_sort(&mut rows, &entries, field, 3);
+            let order: Vec<_> = rows.iter().map(|row| row.index).collect();
+            assert_eq!(order, expected, "{field:?}");
+        }
     }
 
     #[test]
     fn apply_offset_limit_slices_rows() {
-        let rows = vec![
-            row(0, Direction::None, 0),
-            row(1, Direction::None, 0),
-            row(2, Direction::None, 0),
-        ];
+        let rows = produce_base_rows(&entries(), &no_filters(), &[0, 1, 2]);
 
         let truncated = apply_offset_limit(rows.clone(), Some(1), Some(1));
         assert_eq!(truncated.len(), 1);

@@ -141,10 +141,7 @@ impl Filters {
         }
 
         if let Some(search) = &self.contains {
-            let title = entry
-                .title
-                .as_deref()
-                .map_or_else(String::new, str::to_ascii_lowercase);
+            let title = entry.title.to_ascii_lowercase();
             if title.contains(search) {
                 // already matched
             } else if !entry.content.to_ascii_lowercase().contains(search) {
@@ -153,10 +150,7 @@ impl Filters {
         }
 
         if let Some(regex) = &self.regex {
-            let haystack = entry.title.as_deref().map_or_else(
-                || entry.content.clone(),
-                |title| format!("{title}\n{}", entry.content),
-            );
+            let haystack = format!("{}\n{}", entry.title, entry.content);
             if !regex.is_match(&haystack) {
                 return false;
             }
@@ -170,36 +164,99 @@ impl Filters {
 mod tests {
     use regex::Regex;
 
-    use super::{super::fixtures::SampleEntries, Filters};
+    use super::{
+        super::fixtures::{entries, no_filters, CHILD, LEAF, ROOT, SIBLING},
+        Filters,
+    };
 
     #[test]
-    fn filters_match_combined_conditions() {
-        let fixtures = SampleEntries::new();
-        let leaf = fixtures.leaf();
+    fn each_filter_selects_the_expected_entries() {
+        let entries = entries();
+        let list = |value: &str| vec![value.to_string()];
+        let cases = [
+            ("none", no_filters(), vec![ROOT, CHILD, SIBLING, LEAF]),
+            (
+                "kind",
+                Filters {
+                    kinds: list("usr"),
+                    ..no_filters()
+                },
+                vec![LEAF],
+            ),
+            (
+                "namespace",
+                Filters {
+                    namespaces: list("auth"),
+                    ..no_filters()
+                },
+                vec![LEAF],
+            ),
+            (
+                "tag",
+                Filters {
+                    tags: list("core"),
+                    ..no_filters()
+                },
+                vec![ROOT],
+            ),
+            (
+                "orphans",
+                Filters {
+                    orphans: true,
+                    ..no_filters()
+                },
+                vec![ROOT],
+            ),
+            (
+                "leaves",
+                Filters {
+                    leaves: true,
+                    ..no_filters()
+                },
+                vec![SIBLING, LEAF],
+            ),
+            (
+                "contains",
+                Filters {
+                    contains: Some("refines".to_string()),
+                    ..no_filters()
+                },
+                vec![CHILD, SIBLING, LEAF],
+            ),
+            (
+                "regex",
+                Filters {
+                    regex: Some(Regex::new("SYS-00[12] ").unwrap()),
+                    ..no_filters()
+                },
+                vec![ROOT, CHILD],
+            ),
+            // Different filters must all match; values of one filter are
+            // alternatives.
+            (
+                "combined",
+                Filters {
+                    kinds: list("sys"),
+                    leaves: true,
+                    ..no_filters()
+                },
+                vec![SIBLING],
+            ),
+            (
+                "alternatives",
+                Filters {
+                    tags: vec!["core".to_string(), "ui".to_string()],
+                    ..no_filters()
+                },
+                vec![ROOT, LEAF],
+            ),
+        ];
 
-        let build_filters = || Filters {
-            kinds: vec!["usr".to_string()],
-            namespaces: vec!["auth".to_string()],
-            tags: vec!["security".to_string()],
-            orphans: false,
-            leaves: false,
-            contains: Some("login".to_string()),
-            regex: Some(Regex::new(r"(?i)login").unwrap()),
-        };
-
-        let filters = build_filters();
-        assert!(filters.matches(leaf));
-
-        let mut filters_with_orphans = build_filters();
-        filters_with_orphans.orphans = true;
-        assert!(!filters_with_orphans.matches(leaf));
-
-        let mut filters_with_leaves = build_filters();
-        filters_with_leaves.leaves = true;
-        assert!(filters_with_leaves.matches(leaf));
-
-        let mut filters_with_tags = build_filters();
-        filters_with_tags.tags = vec!["missing".to_string()];
-        assert!(!filters_with_tags.matches(leaf));
+        for (name, filters, expected) in cases {
+            let matched: Vec<_> = (0..entries.len())
+                .filter(|&index| filters.matches(&entries[index]))
+                .collect();
+            assert_eq!(matched, expected, "{name}");
+        }
     }
 }

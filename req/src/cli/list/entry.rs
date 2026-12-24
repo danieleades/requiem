@@ -1,17 +1,19 @@
 //! Requirement snapshots used by the list command.
 
-use std::path::PathBuf;
+use std::{collections::HashMap, ops::Index, path::PathBuf};
 
 use chrono::{DateTime, Utc};
 use requiem_core::{Directory, Hrid, RequirementView};
 use uuid::Uuid;
+
+use super::row::Direction;
 
 /// Parsed requirement snapshot used for listing.
 #[derive(Debug, Clone)]
 pub(super) struct Entry {
     pub(super) uuid: Uuid,
     pub(super) hrid: Hrid,
-    pub(super) title: Option<String>,
+    pub(super) title: String,
     pub(super) tags: Vec<String>,
     pub(super) created: DateTime<Utc>,
     pub(super) content: String,
@@ -33,15 +35,86 @@ impl LinkRef {
     }
 }
 
-pub(super) fn collect_entries(directory: &Directory) -> Vec<Entry> {
-    let mut entries = Vec::new();
-    let digits = directory.config().digits();
+/// All requirements, with the lookups needed to walk the graph.
+pub(super) struct Entries {
+    list: Vec<Entry>,
+    index_by_uuid: HashMap<Uuid, usize>,
+}
 
-    for requirement in directory.requirements() {
-        entries.push(entry_from_requirement(directory, &requirement, digits));
+impl Entries {
+    pub(super) fn collect(directory: &Directory) -> Self {
+        let digits = directory.config().digits();
+        Self::new(
+            directory
+                .requirements()
+                .map(|requirement| entry_from_requirement(directory, &requirement, digits))
+                .collect(),
+        )
     }
 
-    entries
+    /// Index a list of entries and fill in their children from the parent
+    /// links.
+    pub(super) fn new(mut list: Vec<Entry>) -> Self {
+        // Requirements and their links are loaded in no particular order.
+        list.sort_by(|a, b| a.hrid.cmp(&b.hrid));
+        for entry in &mut list {
+            entry.parents.sort_by(|a, b| a.hrid.cmp(&b.hrid));
+        }
+
+        let index_by_uuid: HashMap<Uuid, usize> = list
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (entry.uuid, index))
+            .collect();
+
+        for index in 0..list.len() {
+            let child = LinkRef::new(list[index].uuid, list[index].hrid.clone());
+            for parent in list[index].parents.clone() {
+                if let Some(&parent) = index_by_uuid.get(&parent.uuid) {
+                    list[parent].children.push(child.clone());
+                }
+            }
+        }
+
+        Self {
+            list,
+            index_by_uuid,
+        }
+    }
+
+    pub(super) const fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    /// The index of the requirement with the given HRID.
+    pub(super) fn find(&self, hrid: &Hrid) -> Option<usize> {
+        self.list.iter().position(|entry| entry.hrid == *hrid)
+    }
+
+    /// The indices of an entry's parents or children, skipping any that don't
+    /// exist.
+    pub(super) fn related(
+        &self,
+        index: usize,
+        direction: Direction,
+    ) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        let links: &[LinkRef] = match direction {
+            Direction::Up => &self.list[index].parents,
+            Direction::Down => &self.list[index].children,
+            Direction::None => &[],
+        };
+        links
+            .iter()
+            .filter_map(|link| self.index_by_uuid.get(&link.uuid).copied())
+    }
+}
+
+impl Index<usize> for Entries {
+    type Output = Entry;
+
+    fn index(&self, index: usize) -> &Entry {
+        &self.list[index]
+    }
 }
 
 fn entry_from_requirement(
@@ -64,7 +137,7 @@ fn entry_from_requirement(
     Entry {
         uuid: *requirement.uuid,
         hrid: requirement.hrid.clone(),
-        title: Some(requirement.title.to_string()),
+        title: requirement.title.to_string(),
         tags,
         created: *requirement.created,
         content: format!(
