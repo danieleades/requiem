@@ -1071,7 +1071,6 @@ dependencies = [
  "chrono",
  "clap",
  "clap_complete",
- "nonempty",
  "owo-colors",
  "regex",
  "requirements-manager-core",
