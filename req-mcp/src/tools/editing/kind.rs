@@ -1,6 +1,6 @@
 //! Add requirement kinds and describe them.
 
-use std::{collections::BTreeSet, fs};
+use std::fs;
 
 use requiem_core::domain::hrid::KindString;
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
@@ -56,13 +56,8 @@ pub async fn create_requirement_kind(
                 config.set_kind_description(&kind, description_input);
             }
 
-            // Adding the first allowed kind disallows all others. If any are in
-            // use, the saved config would make the store unloadable.
-            let disallowed: BTreeSet<&str> = directory
-                .requirements()
-                .map(|requirement| requirement.hrid.kind())
-                .filter(|kind| !config.is_kind_allowed(kind))
-                .collect();
+            // Adding the first allowed kind disallows all others.
+            let disallowed = directory.kinds_disallowed_by(&config);
             if !disallowed.is_empty() {
                 return Err(McpError::invalid_params(
                     "all kinds are currently allowed, and adding one would disallow kinds that \
