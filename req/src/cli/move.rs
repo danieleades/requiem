@@ -101,19 +101,19 @@ impl Command {
             .success()
         );
 
-        if let Some(children) = children_updated {
-            if !children.is_empty() {
-                println!(
-                    "{}",
-                    format!(
-                        "   Updated HRID {} → {} in {} children",
-                        self.hrid.display(digits),
-                        new_hrid.display(digits),
-                        children.len()
-                    )
-                    .dim()
-                );
-            }
+        if let Some(children) = children_updated
+            && !children.is_empty()
+        {
+            println!(
+                "{}",
+                format!(
+                    "   Updated HRID {} → {} in {} children",
+                    self.hrid.display(digits),
+                    new_hrid.display(digits),
+                    children.len()
+                )
+                .dim()
+            );
         }
 
         Ok(())

@@ -85,7 +85,7 @@ struct ValidationResult {
 
 impl ValidationResult {
     /// Count the total number of issues across all categories.
-    fn count_total_issues(&self) -> usize {
+    const fn count_total_issues(&self) -> usize {
         self.structure.len() + self.paths.len() + self.links.len() + self.suspect.len()
     }
 

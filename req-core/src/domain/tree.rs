@@ -213,27 +213,12 @@ impl Tree {
     ) -> Option<bool> {
         let data = self.requirements.get_mut(&uuid)?;
 
-        let mut changed = false;
-        if let Some(title) = title {
-            if data.title != title {
-                data.title = title;
-                changed = true;
-            }
-        }
-        if let Some(body) = body {
-            if data.body != body {
-                data.body = body;
-                changed = true;
-            }
-        }
-        if let Some(tags) = tags {
-            if data.tags != tags {
-                data.tags = tags;
-                changed = true;
-            }
-        }
-
-        Some(changed)
+        // `|` rather than `||`, so that every field is updated.
+        Some(
+            replace_if_changed(&mut data.title, title)
+                | replace_if_changed(&mut data.body, body)
+                | replace_if_changed(&mut data.tags, tags),
+        )
     }
 
     /// Retrieves a requirement by UUID as a borrowed view.
@@ -469,5 +454,16 @@ impl Tree {
         }
 
         visited.into_iter().collect()
+    }
+}
+
+/// Replace `current` with `new`, if given. Returns whether the value changed.
+fn replace_if_changed<T: PartialEq>(current: &mut T, new: Option<T>) -> bool {
+    match new {
+        Some(new) if *current != new => {
+            *current = new;
+            true
+        }
+        _ => false,
     }
 }

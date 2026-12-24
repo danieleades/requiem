@@ -127,20 +127,20 @@ pub(super) fn produce_tree_rows(
 
         // Recursively visit children
         for child in &entries[index].children {
-            if let Some(&child_idx) = index_by_uuid.get(&child.uuid) {
-                if filters.matches(&entries[child_idx]) || depth + 1 < limit {
-                    dfs(
-                        child_idx,
-                        depth + 1,
-                        limit,
-                        Direction::Down,
-                        entries,
-                        index_by_uuid,
-                        seen,
-                        rows,
-                        filters,
-                    );
-                }
+            if let Some(&child_idx) = index_by_uuid.get(&child.uuid)
+                && (filters.matches(&entries[child_idx]) || depth + 1 < limit)
+            {
+                dfs(
+                    child_idx,
+                    depth + 1,
+                    limit,
+                    Direction::Down,
+                    entries,
+                    index_by_uuid,
+                    seen,
+                    rows,
+                    filters,
+                );
             }
         }
     }
