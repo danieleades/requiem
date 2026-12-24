@@ -2,15 +2,16 @@
 
 use std::path::Path;
 
+use requiem_core::domain::hrid::KindString;
 use tracing::instrument;
 
-use crate::cli::terminal::Colorize;
+use crate::cli::{parse_kind, terminal::Colorize};
 
 #[derive(Debug, clap::Parser)]
 pub struct Command {
     /// The kinds to add (e.g., USR, SYS, TST)
-    #[arg(num_args = 1..)]
-    kinds: Vec<String>,
+    #[arg(num_args = 1.., value_parser = parse_kind)]
+    kinds: Vec<KindString>,
 
     /// Optional description to attach to these kinds
     #[arg(short, long)]
@@ -30,23 +31,18 @@ impl Command {
             );
         };
 
-        // Validate and add kinds
+        // Add kinds
         let mut added = Vec::new();
         let mut already_exists = Vec::new();
         let mut touched = Vec::new();
 
         for kind in self.kinds {
-            // Validate kind format (must be uppercase alphabetic)
-            let kind_upper = kind.to_uppercase();
-            if !kind_upper.chars().all(|c| c.is_ascii_uppercase()) {
-                anyhow::bail!("Invalid kind '{kind}': kinds must contain only letters (A-Z)");
-            }
-
-            touched.push(kind_upper.clone());
-            if config.add_kind(&kind_upper) {
-                added.push(kind_upper);
+            let kind = kind.to_string();
+            touched.push(kind.clone());
+            if config.add_kind(&kind) {
+                added.push(kind);
             } else {
-                already_exists.push(kind_upper);
+                already_exists.push(kind);
             }
         }
 

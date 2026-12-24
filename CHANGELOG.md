@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `req link` and `req create --parent` name an unknown requirement by its HRID, instead of printing its internal representation
 - `req config set allow_unrecognised` works, instead of rejecting the key
 - `req create` keeps the case of the namespace, and uppercases only the kind
+- `req init --kinds`, `req kind add` and the MCP server refuse empty and otherwise invalid kinds before writing anything
 
 ### Fixed
 
