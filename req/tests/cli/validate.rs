@@ -1,18 +1,11 @@
-//! End-to-end tests of repository integrity checking, run against the `req`
-//! binary because they depend on exit codes and output.
+//! `req validate`.
 
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output},
-};
+use std::fs;
 
 use serde_json::Value;
 use tempfile::TempDir;
 
-const A: &str = "00000000-0000-4000-8000-00000000000a";
-const B: &str = "00000000-0000-4000-8000-00000000000b";
-const C: &str = "00000000-0000-4000-8000-00000000000c";
+use super::{req, requirement, snapshot, stderr, stdout, write, A, B, C};
 
 fn store(config: &str) -> TempDir {
     let tmp = TempDir::new().unwrap();
@@ -25,55 +18,11 @@ fn store(config: &str) -> TempDir {
     tmp
 }
 
-fn write(tmp: &TempDir, name: &str, content: &str) {
-    fs::write(tmp.path().join(name), content).unwrap();
-}
-
-fn requirement(uuid: &str, hrid: &str, parent: Option<(&str, &str)>) -> String {
-    let parents = parent.map_or_else(String::new, |(uuid, hrid)| {
-        format!("parents:\n- uuid: {uuid}\n  fingerprint: x\n  hrid: {hrid}\n")
-    });
-    format!(
-        "---\n_version: '1'\nuuid: {uuid}\ncreated: 2025-01-01T00:00:00Z\n{parents}---\n# {hrid} \
-         Title\n"
-    )
-}
-
-fn req(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_req"))
-        .arg("-r")
-        .arg(root)
-        .args(args)
-        .output()
-        .unwrap()
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
-}
-
 /// Run `req validate --output json`, checking the exit code.
 fn validate_json(tmp: &TempDir, code: i32) -> Value {
     let output = req(tmp.path(), &["validate", "--output", "json"]);
     assert_eq!(output.status.code(), Some(code), "{output:?}");
     serde_json::from_slice(&output.stdout).unwrap()
-}
-
-/// The names and contents of all files in the root.
-fn snapshot(tmp: &TempDir) -> Vec<(String, String)> {
-    let mut files: Vec<_> = fs::read_dir(tmp.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .map(|path| {
-            (
-                path.file_name().unwrap().to_str().unwrap().to_string(),
-                fs::read_to_string(&path).unwrap(),
-            )
-        })
-        .collect();
-    files.sort();
-    files
 }
 
 #[test]
@@ -175,7 +124,7 @@ fn cycle_can_be_found_and_broken() {
 
     let list = req(tmp.path(), &["list"]);
     assert_eq!(list.status.code(), Some(1));
-    let stderr = String::from_utf8(list.stderr).unwrap();
+    let stderr = stderr(&list);
     assert!(stderr.contains("SYS-001 → USR-001 → SYS-001"), "{stderr}");
 
     let report = validate_json(&tmp, 2);

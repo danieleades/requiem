@@ -1,46 +1,10 @@
-//! End-to-end tests for `req review --accept` and the command aliases.
+//! `req review --accept` and the command aliases.
 
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output, Stdio},
-};
+use std::{fs, path::Path};
 
 use tempfile::TempDir;
 
-fn req(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_req"))
-        .arg("--root")
-        .arg(root)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .expect("req should run")
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-#[track_caller]
-fn assert_code(output: &Output, code: i32) {
-    assert_eq!(
-        output.status.code(),
-        Some(code),
-        "stdout: {}\nstderr: {}",
-        stdout(output),
-        stderr(output)
-    );
-}
-
-#[track_caller]
-fn req_ok(root: &Path, args: &[&str]) {
-    assert_code(&req(root, args), 0);
-}
+use super::{assert_code, req, req_ok, stderr, stdout};
 
 /// The remaining suspect links as sorted `CHILD PARENT` lines.
 fn suspects(root: &Path) -> Vec<String> {

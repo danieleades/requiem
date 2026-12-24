@@ -1,22 +1,8 @@
-//! End-to-end tests of `req delete`.
-
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output, Stdio},
-};
+//! `req delete`.
 
 use tempfile::TempDir;
 
-fn req(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_req"))
-        .arg("--root")
-        .arg(root)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
-}
+use super::{req, req_ok, snapshot};
 
 /// USR-001 has children SYS-001, which has the child TST-001, and SYS-002,
 /// which also has the parent USR-002.
@@ -36,22 +22,17 @@ fn store() -> TempDir {
         ],
         &["create", "TST", "--title", "E", "--parent", "SYS-001"],
     ] {
-        let output = req(tmp.path(), args);
-        assert!(output.status.success(), "{output:?}");
+        req_ok(tmp.path(), args);
     }
     tmp
 }
 
 /// The HRIDs of the requirements left on disk.
 fn remaining(tmp: &TempDir) -> Vec<String> {
-    let mut names: Vec<_> = fs::read_dir(tmp.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .map(|path| path.file_stem().unwrap().to_str().unwrap().to_string())
-        .collect();
-    names.sort();
-    names
+    snapshot(tmp)
+        .into_iter()
+        .map(|(name, _)| name.trim_end_matches(".md").to_string())
+        .collect()
 }
 
 const ALL: [&str; 5] = ["SYS-001", "SYS-002", "TST-001", "USR-001", "USR-002"];
@@ -59,26 +40,22 @@ const ALL: [&str; 5] = ["SYS-001", "SYS-002", "TST-001", "USR-001", "USR-002"];
 #[test]
 fn cascade_deletes_only_descendants_left_without_a_parent() {
     let tmp = store();
-    let output = req(tmp.path(), &["delete", "USR-001", "--cascade", "--yes"]);
-    assert!(output.status.success(), "{output:?}");
+    req_ok(tmp.path(), &["delete", "USR-001", "--cascade", "--yes"]);
     assert_eq!(remaining(&tmp), ["SYS-002", "USR-002"]);
 
     // The surviving child no longer refers to the deleted parent.
-    let output = req(tmp.path(), &["validate"]);
-    assert!(output.status.success(), "{output:?}");
+    req_ok(tmp.path(), &["validate"]);
 }
 
 #[test]
 fn orphan_keeps_children_and_unlinks_them() {
     let tmp = store();
-    let output = req(tmp.path(), &["delete", "USR-001", "--orphan", "--yes"]);
-    assert!(output.status.success(), "{output:?}");
+    req_ok(tmp.path(), &["delete", "USR-001", "--orphan", "--yes"]);
     assert_eq!(
         remaining(&tmp),
         ["SYS-001", "SYS-002", "TST-001", "USR-002"]
     );
-    let output = req(tmp.path(), &["validate"]);
-    assert!(output.status.success(), "{output:?}");
+    req_ok(tmp.path(), &["validate"]);
 }
 
 #[test]

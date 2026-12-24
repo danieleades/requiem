@@ -415,40 +415,59 @@ impl TryFrom<&str> for Hrid {
 
 #[cfg(test)]
 mod tests {
+    use test_case::test_case;
+
     use super::*;
 
-    #[test]
-    fn hrid_creation_no_namespace() {
-        let kind = KindString::new("URS".to_string()).unwrap();
-        let id = NonZeroUsize::new(42).unwrap();
-        let hrid = Hrid::new(kind, id);
-        assert_eq!(hrid.namespace(), Vec::<&str>::new());
-        assert_eq!(hrid.kind(), "URS");
-        assert_eq!(hrid.id().get(), 42);
+    #[test_case("URS-001", &[], "URS", 1; "no namespace")]
+    #[test_case("SYS-1000", &[], "SYS", 1000; "more than three digits")]
+    #[test_case("COMPONENT-SYS-005", &["COMPONENT"], "SYS", 5; "one namespace")]
+    #[test_case("A-B-C-REQ-123", &["A", "B", "C"], "REQ", 123; "nested namespaces")]
+    #[test_case("Auth-api-SYS-001", &["Auth", "api"], "SYS", 1; "namespaces keep their case")]
+    fn parses_and_displays(input: &str, namespace: &[&str], kind: &str, id: usize) {
+        let hrid = Hrid::from_str(input).unwrap();
+        assert_eq!(hrid.namespace(), namespace);
+        assert_eq!(hrid.kind(), kind);
+        assert_eq!(hrid.id().get(), id);
+        assert_eq!(hrid.display(3).to_string(), input);
+        assert_eq!(Hrid::try_from(input).unwrap(), hrid);
     }
 
     #[test]
-    fn hrid_creation_with_namespace() {
-        let hrid = Hrid::from_str("component-subcomponent-SYS-005").unwrap();
-
-        assert_eq!(hrid.namespace(), vec!["component", "subcomponent"]);
-        assert_eq!(hrid.kind(), "SYS");
-        assert_eq!(hrid.id().get(), 5);
+    fn leading_zeros_are_optional() {
+        assert_eq!(Hrid::from_str("NS-SYS-42"), Hrid::from_str("NS-SYS-042"));
     }
 
-    #[test]
-    fn hrid_creation_empty_kind_fails() {
-        assert!(KindString::new(String::new()).is_err());
+    #[test_case(""; "empty")]
+    #[test_case("-"; "only a dash")]
+    #[test_case("URS001"; "no dash")]
+    #[test_case("-001"; "empty kind")]
+    #[test_case("URS--1"; "negative id")]
+    #[test_case("-NS-SYS-001"; "empty first namespace")]
+    #[test_case("NS--SYS-001"; "empty inner namespace")]
+    fn rejects_bad_structure(input: &str) {
+        assert_eq!(Hrid::from_str(input), Err(Error::Syntax(input.to_string())));
     }
 
-    #[test]
-    fn hrid_creation_lowercase_kind_fails() {
-        assert!(KindString::new("sys".to_string()).is_err());
+    #[test_case("URS-abc", "abc"; "letters")]
+    #[test_case("NS-URS-abc", "abc"; "letters after namespace")]
+    #[test_case("SYS-12abc", "12abc"; "mixed")]
+    #[test_case("URS-0", "0"; "zero")]
+    fn rejects_bad_id(input: &str, id: &str) {
+        let expected = Error::Id(input.to_string(), id.to_string());
+        assert_eq!(Hrid::from_str(input), Err(expected));
     }
 
-    #[test]
-    fn hrid_creation_zero_id_fails() {
-        assert!(NonZeroUsize::new(0).is_none());
+    #[test_case("urs-001"; "no namespace")]
+    #[test_case("auth-sys-001"; "after namespace")]
+    fn rejects_lowercase_kind(input: &str) {
+        assert!(matches!(Hrid::from_str(input), Err(Error::Kind(_))));
+    }
+
+    #[test_case(""; "empty")]
+    #[test_case("sys"; "lowercase")]
+    fn kind_string_rejects(kind: &str) {
+        assert!(KindString::new(kind.to_string()).is_err());
     }
 
     #[test]
@@ -457,12 +476,10 @@ mod tests {
         // case; already-uppercase input is untouched.
         for (input, expected) in [
             ("SYSTEM-AUTH-REQ-001", "SYSTEM-AUTH-REQ-001"),
-            ("auth-sys-001", "auth-SYS-001"),
             ("auth-SyS-001", "auth-SYS-001"),
-            ("auth-api-SYS-001", "auth-api-SYS-001"),
             ("Auth-Api-SYS-001", "Auth-Api-SYS-001"),
             ("req-001", "REQ-001"),
-            ("a-b-c-d-SYS-001", "a-b-c-d-SYS-001"),
+            ("a-b-c-d-sys-001", "a-b-c-d-SYS-001"),
         ] {
             let hrid = Hrid::parse_lenient(input).unwrap();
             assert_eq!(hrid.display(3).to_string(), expected, "input: {input}");
@@ -476,293 +493,34 @@ mod tests {
         }
     }
 
-    use test_case::test_case;
-
-    // Test digit width formatting - no namespace
-    #[test_case(2, 1, "SYS-01"; "2 digits id 1")]
-    #[test_case(2, 42, "SYS-42"; "2 digits id 42")]
-    #[test_case(2, 99, "SYS-99"; "2 digits at boundary")]
-    #[test_case(2, 100, "SYS-100"; "2 digits expansion")]
-    #[test_case(3, 1, "SYS-001"; "3 digits id 1")]
-    #[test_case(3, 42, "SYS-042"; "3 digits id 42")]
-    #[test_case(3, 999, "SYS-999"; "3 digits at boundary")]
-    #[test_case(3, 1000, "SYS-1000"; "3 digits expansion")]
-    #[test_case(4, 1, "SYS-0001"; "4 digits id 1")]
-    #[test_case(4, 9999, "SYS-9999"; "4 digits at boundary")]
-    #[test_case(4, 10000, "SYS-10000"; "4 digits expansion")]
-    #[test_case(5, 1, "SYS-00001"; "5 digits id 1")]
-    #[test_case(5, 99999, "SYS-99999"; "5 digits at boundary")]
-    fn hrid_display_no_namespace(digits: usize, id: usize, expected: &str) {
-        let hrid = Hrid::from_str(&format!("SYS-{id:03}")).unwrap();
+    #[test_case(2, "SYS-1", "SYS-01"; "two digits")]
+    #[test_case(2, "SYS-99", "SYS-99"; "largest id that fits")]
+    #[test_case(2, "SYS-100", "SYS-100"; "one digit too long")]
+    #[test_case(3, "SYS-12345", "SYS-12345"; "two digits too long")]
+    #[test_case(5, "A-B-SYS-42", "A-B-SYS-00042"; "five digits with namespaces")]
+    fn display_pads_ids(digits: usize, input: &str, expected: &str) {
+        let hrid = Hrid::from_str(input).unwrap();
         assert_eq!(hrid.display(digits).to_string(), expected);
     }
 
-    // Test digit width formatting - with namespace
-    #[test_case(2, 5, "COMPONENT-SYS-05"; "2 digits single namespace")]
-    #[test_case(3, 5, "COMPONENT-SYS-005"; "3 digits single namespace")]
-    #[test_case(4, 5, "COMPONENT-SYS-0005"; "4 digits single namespace")]
-    #[test_case(3, 123, "A-B-C-REQ-123"; "3 digits multi namespace")]
-    fn hrid_display_with_namespace(digits: usize, id: usize, expected: &str) {
-        // Construct HRID string from expected format by reversing the logic
-        let (namespace_part, kind_part) = if expected.starts_with("COMPONENT") {
+    #[test]
+    fn every_part_counts_for_equality() {
+        let hrid = Hrid::from_str("URS-042").unwrap();
+        for other in ["SYS-042", "URS-043", "ns-URS-042"] {
+            assert_ne!(hrid, Hrid::from_str(other).unwrap(), "{other}");
+        }
+    }
+
+    #[test]
+    fn errors_describe_the_problem() {
+        for (input, expected) in [
+            ("URS001", "Invalid HRID format: URS001"),
             (
-                "COMPONENT-",
-                if expected.contains("SYS") {
-                    "SYS"
-                } else {
-                    "REQ"
-                },
-            )
-        } else {
-            (
-                "A-B-C-",
-                if expected.contains("SYS") {
-                    "SYS"
-                } else {
-                    "REQ"
-                },
-            )
-        };
-
-        let hrid_str = format!("{namespace_part}{kind_part}-{id:03}");
-        let hrid = Hrid::from_str(&hrid_str).unwrap();
-        assert_eq!(hrid.display(digits).to_string(), expected);
-    }
-
-    // Test large number expansion
-    #[test_case(3, 1000, "BIG-1000"; "3 digits to 4")]
-    #[test_case(3, 12345, "BIG-12345"; "3 digits to 5")]
-    #[test_case(4, 10000, "BIG-10000"; "4 digits to 5")]
-    #[test_case(4, 100_000, "BIG-100000"; "4 digits to 6")]
-    fn hrid_display_large_numbers(digits: usize, id: usize, expected: &str) {
-        let hrid = Hrid::from_str(&format!("BIG-{id:03}")).unwrap();
-        assert_eq!(hrid.display(digits).to_string(), expected);
-    }
-
-    #[test]
-    fn try_from_valid_no_namespace() {
-        let hrid = Hrid::try_from("URS-001").unwrap();
-        assert_eq!(hrid.namespace(), Vec::<&str>::new());
-        assert_eq!(hrid.kind(), "URS");
-        assert_eq!(hrid.id().get(), 1);
-
-        let hrid = Hrid::try_from("SYS-042").unwrap();
-        assert_eq!(hrid.namespace(), Vec::<&str>::new());
-        assert_eq!(hrid.kind(), "SYS");
-        assert_eq!(hrid.id().get(), 42);
-
-        let hrid = Hrid::try_from("TEST-999").unwrap();
-        assert_eq!(hrid.namespace(), Vec::<&str>::new());
-        assert_eq!(hrid.kind(), "TEST");
-        assert_eq!(hrid.id().get(), 999);
-    }
-
-    #[test]
-    fn try_from_valid_with_namespace() {
-        let hrid = Hrid::try_from("COMPONENT-SYS-005").unwrap();
-        assert_eq!(hrid.namespace(), vec!["COMPONENT"]);
-        assert_eq!(hrid.kind(), "SYS");
-        assert_eq!(hrid.id().get(), 5);
-
-        let hrid = Hrid::try_from("COMPONENT-SUBCOMPONENT-SYS-005").unwrap();
-        assert_eq!(hrid.namespace(), vec!["COMPONENT", "SUBCOMPONENT"]);
-        assert_eq!(hrid.kind(), "SYS");
-        assert_eq!(hrid.id().get(), 5);
-
-        let hrid = Hrid::try_from("A-B-C-REQ-123").unwrap();
-        assert_eq!(hrid.namespace(), vec!["A", "B", "C"]);
-        assert_eq!(hrid.kind(), "REQ");
-        assert_eq!(hrid.id().get(), 123);
-    }
-
-    #[test]
-    fn try_from_valid_no_leading_zeros() {
-        let hrid = Hrid::try_from("URS-1").unwrap();
-        assert_eq!(hrid.namespace(), Vec::<&str>::new());
-        assert_eq!(hrid.kind(), "URS");
-        assert_eq!(hrid.id().get(), 1);
-
-        let hrid = Hrid::try_from("NS-SYS-42").unwrap();
-        assert_eq!(hrid.namespace(), vec!["NS"]);
-        assert_eq!(hrid.kind(), "SYS");
-        assert_eq!(hrid.id().get(), 42);
-    }
-
-    #[test]
-    fn try_from_valid_large_numbers() {
-        let hrid = Hrid::try_from("BIG-1000").unwrap();
-        assert_eq!(hrid.namespace(), Vec::<&str>::new());
-        assert_eq!(hrid.kind(), "BIG");
-        assert_eq!(hrid.id().get(), 1000);
-
-        let hrid = Hrid::try_from("NS-HUGE-12345").unwrap();
-        assert_eq!(hrid.namespace(), vec!["NS"]);
-        assert_eq!(hrid.kind(), "HUGE");
-        assert_eq!(hrid.id().get(), 12345);
-    }
-
-    #[test]
-    fn try_from_invalid_no_dash() {
-        let result = Hrid::try_from("URS001");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-    }
-
-    #[test]
-    fn try_from_invalid_empty_string() {
-        let result = Hrid::try_from("");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-    }
-
-    #[test]
-    fn try_from_invalid_only_dash() {
-        let result = Hrid::try_from("-");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-    }
-
-    #[test]
-    fn try_from_invalid_single_part() {
-        let result = Hrid::try_from("JUSTONEWORD");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-    }
-
-    #[test]
-    fn try_from_invalid_non_numeric_id() {
-        let result = Hrid::try_from("URS-abc");
-        assert!(matches!(result, Err(Error::Id(_, _))));
-
-        let result = Hrid::try_from("NS-URS-abc");
-        assert!(matches!(result, Err(Error::Id(_, _))));
-    }
-
-    #[test]
-    fn try_from_invalid_mixed_id() {
-        let result = Hrid::try_from("SYS-12abc");
-        assert!(matches!(result, Err(Error::Id(_, _))));
-    }
-
-    #[test]
-    fn try_from_invalid_negative_id() {
-        let result = Hrid::try_from("URS--1");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-    }
-
-    #[test]
-    fn try_from_invalid_zero_id() {
-        let result = Hrid::try_from("URS-0");
-        assert!(matches!(result, Err(Error::Id(_, _))));
-    }
-
-    #[test]
-    fn try_from_invalid_lowercase_kind() {
-        let result = Hrid::try_from("urs-001");
-        assert!(matches!(result, Err(Error::Kind(_))));
-    }
-
-    #[test]
-    fn try_from_valid_lowercase_namespace() {
-        let result = Hrid::try_from("ns-URS-001");
-        assert!(result.is_ok());
-        let hrid = result.unwrap();
-        assert_eq!(hrid.namespace(), vec!["ns"]);
-        assert_eq!(hrid.kind(), "URS");
-        assert_eq!(hrid.id().get(), 1);
-    }
-
-    #[test]
-    fn lowercase_namespace_preserves_case() {
-        let hrid = Hrid::from_str("auth-SYS-001").unwrap();
-        assert_eq!(hrid.namespace(), vec!["auth"]);
-        assert_eq!(hrid.display(3).to_string(), "auth-SYS-001");
-    }
-
-    #[test]
-    fn mixed_case_namespace_preserves_case() {
-        let hrid = Hrid::from_str("Auth-Api-SYS-001").unwrap();
-        assert_eq!(hrid.namespace(), vec!["Auth", "Api"]);
-        assert_eq!(hrid.display(3).to_string(), "Auth-Api-SYS-001");
-    }
-
-    #[test]
-    fn lowercase_kind_still_rejected() {
-        let result = Hrid::from_str("auth-sys-001");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn try_from_empty_namespace_segment_fails() {
-        let result = Hrid::try_from("-NS-SYS-001");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-
-        let result = Hrid::try_from("NS--SYS-001");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-    }
-
-    #[test]
-    fn try_from_empty_kind_fails() {
-        let result = Hrid::try_from("-001");
-        assert!(matches!(result, Err(Error::Syntax(_))));
-    }
-
-    #[test]
-    fn hrid_clone_and_eq() {
-        let hrid1 = Hrid::from_str("ns-URS-042").unwrap();
-        let hrid2 = hrid1.clone();
-
-        assert_eq!(hrid1, hrid2);
-        assert_eq!(hrid1.namespace(), hrid2.namespace());
-        assert_eq!(hrid1.kind(), hrid2.kind());
-        assert_eq!(hrid1.id(), hrid2.id());
-    }
-
-    #[test]
-    fn hrid_not_eq() {
-        let hrid1 = Hrid::from_str("URS-042").unwrap();
-        let hrid2 = Hrid::from_str("SYS-042").unwrap();
-        let hrid3 = Hrid::from_str("URS-043").unwrap();
-        let hrid4 = Hrid::from_str("ns-URS-042").unwrap();
-
-        assert_ne!(hrid1, hrid2);
-        assert_ne!(hrid1, hrid3);
-        assert_ne!(hrid1, hrid4);
-    }
-
-    #[test]
-    fn roundtrip_conversion_no_namespace() {
-        let original = Hrid::from_str("TEST-123").unwrap();
-        let as_string = original.display(3).to_string();
-        let parsed = Hrid::try_from(as_string.as_str()).unwrap();
-
-        assert_eq!(original, parsed);
-    }
-
-    #[test]
-    fn roundtrip_conversion_with_namespace() {
-        let original = Hrid::from_str("COMPONENT-SUBCOMPONENT-SYS-005").unwrap();
-        let as_string = original.display(3).to_string();
-        let parsed = Hrid::try_from(as_string.as_str()).unwrap();
-
-        assert_eq!(original, parsed);
-    }
-
-    #[test]
-    fn strict_uppercase_validation() {
-        // Domain layer is strict - lowercase should fail
-        assert!(KindString::new("sys".to_string()).is_err());
-
-        // FromStr is also strict
-        let result = Hrid::from_str("component-sys-001");
-        assert!(matches!(result, Err(Error::Kind(_))));
-    }
-
-    #[test]
-    fn error_display() {
-        let syntax_error = Error::Syntax("bad-format".to_string());
-        assert_eq!(format!("{syntax_error}"), "Invalid HRID format: bad-format");
-
-        let id_error = Error::Id("URS-bad".to_string(), "bad".to_string());
-        assert_eq!(
-            format!("{id_error}"),
-            "Invalid ID in HRID 'URS-bad': expected a non-zero integer, got bad"
-        );
+                "URS-bad",
+                "Invalid ID in HRID 'URS-bad': expected a non-zero integer, got bad",
+            ),
+        ] {
+            assert_eq!(Hrid::from_str(input).unwrap_err().to_string(), expected);
+        }
     }
 }
