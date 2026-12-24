@@ -13,7 +13,7 @@ concurrency:
 env:
   # Pinned because rustfmt and clippy output changes between nightlies.
   # renovate: datasource=rust-version depName=rust-nightly
-  RUST_NIGHTLY_VERSION: nightly-2026-12-22
+  RUST_NIGHTLY_VERSION: nightly-2026-12-24
 
 jobs:
   test:
