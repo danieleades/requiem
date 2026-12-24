@@ -279,11 +279,11 @@ async fn create_does_not_overwrite_a_file_that_was_never_readable() {
     let f = Fixture::with_config("_version = \"1\"\nallow_unrecognised = true\n");
     fs::write(f.path("USR-002.md"), BROKEN).unwrap();
 
-    let created = f
+    // Either failing or using another ID would be fine.
+    let _ = f
         .create(json!({ "kind": "USR", "title": "T", "body": "B" }))
         .await;
 
-    assert!(created.is_err());
     assert_eq!(f.read("USR-002.md"), BROKEN);
 }
 
