@@ -23,6 +23,8 @@ pub struct RequirementData {
     pub tags: BTreeSet<String>,
     /// When the requirement was created.
     pub created: DateTime<Utc>,
+    /// YAML text of the frontmatter fields that Requiem doesn't recognise.
+    pub extra_fields: String,
 }
 
 impl From<Requirement> for RequirementData {
@@ -32,6 +34,7 @@ impl From<Requirement> for RequirementData {
             body: req.content.body,
             tags: req.content.tags,
             created: req.metadata.created,
+            extra_fields: req.metadata.extra_fields,
         }
     }
 }

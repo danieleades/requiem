@@ -37,7 +37,9 @@ pub struct MarkdownRequirement {
 
 impl MarkdownRequirement {
     fn write<W: Write>(&self, writer: &mut W, digits: usize) -> io::Result<()> {
-        let frontmatter = serde_yaml::to_string(&self.frontmatter)
+        let frontmatter = self
+            .frontmatter
+            .to_yaml()
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
         // Construct the heading with HRID and title
@@ -77,20 +79,22 @@ impl MarkdownRequirement {
         }
 
         // Collect lines until next '---'
-        let frontmatter = lines
+        let mut frontmatter = lines
             .by_ref()
             .map_while(|line| match line {
-                Ok(content) if content.trim() == "---" => None,
+                Ok(content) if content.trim_end() == "---" => None,
                 Ok(content) => Some(Ok(content)),
                 Err(e) => Some(Err(e)),
             })
             .collect::<Result<Vec<_>, _>>()?
             .join("\n");
+        // A block scalar on the last line needs its line ending.
+        frontmatter.push('\n');
 
         // The rest of the lines are Markdown content
         let content = lines.collect::<Result<Vec<_>, _>>()?.join("\n");
 
-        let front: FrontMatter = serde_yaml::from_str(&frontmatter)?;
+        let front = FrontMatter::from_yaml(&frontmatter)?;
 
         // Extract HRID, title, and body from content
         let (hrid, title, body) = parse_content(&content)?;
@@ -231,6 +235,7 @@ impl From<Requirement> for MarkdownRequirement {
                     hrid,
                     created,
                     parents,
+                    extra_fields,
                 },
         } = req;
 
@@ -246,6 +251,7 @@ impl From<Requirement> for MarkdownRequirement {
                     hrid,
                 })
                 .collect(),
+            extra_fields,
         };
 
         Self {
@@ -269,6 +275,7 @@ impl TryFrom<MarkdownRequirement> for Requirement {
                     created,
                     tags,
                     parents,
+                    extra_fields,
                 },
             title,
             body,
@@ -299,6 +306,7 @@ impl TryFrom<MarkdownRequirement> for Requirement {
                 hrid,
                 created,
                 parents: parent_map,
+                extra_fields,
             },
         })
     }
@@ -336,6 +344,7 @@ mod tests {
             created,
             tags,
             parents,
+            extra_fields: String::new(),
         }
     }
 
@@ -368,6 +377,61 @@ This is a paragraph.
 
         let actual = String::from_utf8(bytes).unwrap();
         assert_eq!(input, &actual);
+    }
+
+    #[test]
+    fn extra_fields_survive_the_tree() {
+        let plain = r"---
+_version: '1'
+uuid: 12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53
+created: 2025-07-14T07:15:00Z
+---
+# REQ-001 The Title
+";
+        let input = plain.replace("Z\n---", "Z\nowner: '1'\nnotes: |\n  text\n---");
+        let read = |text: &str| {
+            let markdown = MarkdownRequirement::read(&mut Cursor::new(text)).unwrap();
+            Requirement::try_from(markdown).unwrap()
+        };
+
+        let requirement = read(&input);
+        assert_eq!(requirement.fingerprint(), read(plain).fingerprint());
+
+        let uuid = requirement.uuid();
+        let mut tree = crate::Tree::default();
+        tree.insert(requirement).unwrap();
+
+        for requirement in [
+            tree.get_requirement(uuid).unwrap(),
+            tree.requirement(uuid).unwrap().to_requirement(),
+            tree.iter().next().unwrap().to_requirement(),
+        ] {
+            let mut bytes = vec![];
+            MarkdownRequirement::from(requirement)
+                .write(&mut bytes, 3)
+                .unwrap();
+            assert_eq!(String::from_utf8(bytes).unwrap(), input);
+        }
+    }
+
+    #[test]
+    fn indented_dashes_do_not_end_the_frontmatter() {
+        let input = r"---
+_version: '1'
+uuid: 12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53
+created: 2025-07-14T07:15:00Z
+notes: |
+  a
+  ---
+  b
+---
+# REQ-001 The Title
+";
+        let requirement = MarkdownRequirement::read(&mut Cursor::new(input)).unwrap();
+
+        let mut bytes = vec![];
+        requirement.write(&mut bytes, 3).unwrap();
+        assert_eq!(String::from_utf8(bytes).unwrap(), input);
     }
 
     #[test]

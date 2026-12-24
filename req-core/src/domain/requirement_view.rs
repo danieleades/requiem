@@ -40,6 +40,8 @@ pub struct RequirementView<'a> {
     ///
     /// Note: This is constructed on-demand from the graph, so it owns the data.
     pub children: Vec<Uuid>,
+    /// YAML text of the frontmatter fields that Requiem doesn't recognise.
+    pub(crate) extra_fields: &'a str,
 }
 
 impl RequirementView<'_> {
@@ -79,6 +81,7 @@ impl RequirementView<'_> {
                     .iter()
                     .map(|(uuid, parent)| (*uuid, parent.clone()))
                     .collect::<HashMap<_, _>>(),
+                extra_fields: self.extra_fields.to_string(),
             },
         }
     }

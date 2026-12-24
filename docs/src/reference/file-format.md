@@ -232,6 +232,12 @@ uuid: ...
 **Serialization**:
 - Include only if non-empty: `skip_serializing_if = "Vec::is_empty"`
 
+#### Other Fields
+
+Any other top-level field is allowed. Requiem does not interpret these fields, but keeps them when it rewrites the file. They do not affect the fingerprint.
+
+Unknown fields inside a parent object are not kept.
+
 #### Parent Object Schema
 
 Each parent object has three fields:
@@ -312,7 +318,7 @@ Future schema versions (e.g., `_version: "2"`) will be backward-compatible:
 - Field semantics will not change incompatibly
 
 Parsers should:
-- Ignore unknown fields
+- Accept unknown top-level fields, and keep them when rewriting a file
 - Provide defaults for missing optional fields
 - Reject unknown `_version` values (fail-safe)
 
@@ -449,8 +455,9 @@ Error: Unknown schema version: '<value>'
 
 Requiem parsing is strict:
 - All required fields must be present
-- All fields must be valid
-- Unknown fields in schema version 1 cause errors (currently)
+- All schema fields must be valid
+- Unknown fields are accepted
+- Duplicate fields cause errors
 - Invalid requirements cause loading to fail with descriptive errors
 
 ## Serialization Rules
@@ -463,6 +470,9 @@ Fields serialized in this order:
 3. `created`
 4. `tags` (if present)
 5. `parents` (if present)
+6. Other fields, in their original order
+
+YAML comments may be lost when a file is rewritten.
 
 ### Omission Rules
 
@@ -578,6 +588,7 @@ authentication tokens can be delivered reliably.
 **Optional frontmatter fields**:
 - `tags`: Array of tags
 - `parents`: Array of parent objects (uuid, fingerprint, hrid)
+- Any other field: kept, but not interpreted
 
 **Validation**:
 - Strict validation enforced

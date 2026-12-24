@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Rewriting a file keeps frontmatter fields that Requiem doesn't recognise, instead of deleting them; a duplicated field is now an error
+- An indented `---` inside a multi-line frontmatter value no longer ends the frontmatter
 - `req delete --cascade` deletes requirements that have children, instead of failing
 - `req sync`, `req move` and `req rename` refuse to overwrite an existing file, instead of silently replacing it ([#211](https://github.com/danieleades/requiem/issues/211))
 - `req create` skips IDs whose file already exists but could not be loaded, instead of overwriting the file ([#212](https://github.com/danieleades/requiem/issues/212))

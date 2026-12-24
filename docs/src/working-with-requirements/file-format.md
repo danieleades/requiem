@@ -129,6 +129,16 @@ tags:
 
 **Future**: Commands like `req tag add USR-001 security` will manage tags.
 
+### Other Fields
+
+You can add your own top-level fields, for example for Sphinx or MdBook:
+
+```yaml
+owner: alice
+```
+
+Requiem keeps these fields when it rewrites the file, and places them after its own. Changing them does not make links suspect.
+
 ## Markdown Body
 
 The body contains the actual requirement text, written in Markdown.
@@ -303,6 +313,7 @@ nano TST-003.md
 **Safe to edit**:
 - The markdown body (requirement text)
 - Tags (if present)
+- Your own frontmatter fields
 
 **Requiem manages** (don't edit manually):
 - `created` timestamp
@@ -357,6 +368,7 @@ The `_version` field allows future format changes:
 **Version 1** (current):
 - Fields: `_version`, `uuid`, `created`, `parents`, `tags`
 - Parents include UUID, fingerprint, and HRID
+- Other fields are kept, but not interpreted
 
 **Version 2** (hypothetical future):
 - Might add: `status`, `priority`, `owner`
