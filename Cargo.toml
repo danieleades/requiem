@@ -2,6 +2,19 @@
 members = ["req", "req-core", "req-mcp"]
 resolver = "2"
 
+[workspace.dependencies]
+anyhow = "1.0.98"
+chrono = { version = "0.4.41", features = ["serde"] }
+nonempty = "0.12.0"
+requirements-manager-core = { path = "req-core" }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.138"
+tempfile = "3.20.0"
+toml = "1.0.0"
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
+uuid = { version = "1.17.0", features = ["serde", "v4"] }
+
 [workspace.lints.rust]
 missing_docs = "deny"
 
