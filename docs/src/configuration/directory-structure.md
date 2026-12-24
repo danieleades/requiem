@@ -349,7 +349,7 @@ docs/
 └── user-guide.md        ← Not a requirement
 ```
 
-Set `allow_unrecognised = true` in `config.toml` to allow non-requirement markdown files.
+Set `allow_unrecognised = true` in `config.toml` to allow non-requirement markdown files. If there are only a few, list them in `exclude` instead, so that broken requirements are still errors.
 
 ### Integration with MdBook
 

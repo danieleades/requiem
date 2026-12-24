@@ -35,6 +35,13 @@ pub enum AddRequirementError {
         /// The list of allowed kinds.
         allowed_kinds: String,
     },
+
+    /// The requirement would be stored at a path that is skipped on load.
+    #[error("{} is excluded by the `exclude` setting", .path.display())]
+    ExcludedPath {
+        /// The path that is excluded.
+        path: PathBuf,
+    },
 }
 
 /// Error type for updating the content of a requirement.
@@ -104,6 +111,13 @@ pub enum RenameRequirementError {
     #[error("{} already exists and would be overwritten", .path.display())]
     DestinationOccupied {
         /// The path that is already in use.
+        path: PathBuf,
+    },
+
+    /// The new path is skipped on load.
+    #[error("{} is excluded by the `exclude` setting", .path.display())]
+    ExcludedPath {
+        /// The path that is excluded.
         path: PathBuf,
     },
 }
@@ -177,6 +191,13 @@ pub enum MoveRequirementError {
         /// The path that is already in use.
         path: PathBuf,
     },
+
+    /// The new path is skipped on load.
+    #[error("{} is excluded by the `exclude` setting", .path.display())]
+    ExcludedPath {
+        /// The path that is excluded.
+        path: PathBuf,
+    },
 }
 
 impl Directory {
@@ -187,6 +208,7 @@ impl Directory {
     /// This method can fail if:
     ///
     /// - the provided `kind` is an empty string or invalid
+    /// - the requirement's path is excluded by the configuration
     /// - the requirement file cannot be written to
     ///
     /// # Panics
@@ -208,6 +230,7 @@ impl Directory {
     ///
     /// - the provided `kind` or `namespace` segments are empty strings or
     ///   invalid
+    /// - the requirement's path is excluded by the configuration
     /// - the requirement file cannot be written to
     ///
     /// # Panics
@@ -259,6 +282,11 @@ impl Directory {
             hrid = Hrid::new_with_namespace(namespace_strings.clone(), kind_string.clone(), next);
         }
 
+        let canonical = self.canonical_path_for(&hrid);
+        if self.is_excluded(&canonical) {
+            return Err(AddRequirementError::ExcludedPath { path: canonical });
+        }
+
         // Parse content to extract title and body
         // If no content is provided via CLI, check for a template
         let (title, body) = if content.is_empty() {
@@ -272,7 +300,6 @@ impl Directory {
         let requirement = Requirement::new(hrid, title, body);
 
         self.tree.insert(requirement.clone())?;
-        let canonical = self.canonical_path_for(requirement.hrid());
         self.paths.insert(requirement.uuid(), canonical);
         self.mark_dirty(requirement.uuid());
 
@@ -574,6 +601,9 @@ impl Directory {
         {
             return Err(RenameRequirementError::DestinationOccupied { path: new_path });
         }
+        if self.is_excluded(&new_path) {
+            return Err(RenameRequirementError::ExcludedPath { path: new_path });
+        }
 
         // Perform rename in tree (this updates all parent references)
         let (uuid, children_uuids) = self.tree.rename_requirement(old_hrid, new_hrid)?;
@@ -645,6 +675,9 @@ impl Directory {
         }
         if self.would_overwrite(&path, self.path_for(hrid)) {
             return Err(MoveRequirementError::DestinationOccupied { path });
+        }
+        if self.is_excluded(&path) {
+            return Err(MoveRequirementError::ExcludedPath { path });
         }
 
         Ok((path, new_hrid))
@@ -1306,6 +1339,62 @@ mod tests {
         std::fs::write(&skipped, "not a requirement").unwrap();
         let dir = Directory::new(tmp.path().to_path_buf()).unwrap();
         (tmp, dir, skipped)
+    }
+
+    #[test]
+    fn excluded_paths_are_refused() {
+        let (_tmp, mut dir) = setup_directory_with_config("exclude = [\"SYS-*.md\"]");
+
+        assert!(matches!(
+            dir.add_requirement("SYS", "# New".to_string()),
+            Err(AddRequirementError::ExcludedPath { path }) if path == dir.root.join("SYS-001.md")
+        ));
+        assert_eq!(dir.flush().unwrap(), []);
+
+        let usr = dir.add_requirement("USR", "# New".to_string()).unwrap();
+        assert!(matches!(
+            dir.rename_requirement(usr.hrid(), &"SYS-001".parse().unwrap()),
+            Err(RenameRequirementError::ExcludedPath { .. })
+        ));
+        assert!(matches!(
+            dir.move_requirement(usr.hrid(), dir.root.join("SYS-001.md")),
+            Err(MoveRequirementError::ExcludedPath { .. })
+        ));
+        assert!(dir.find_by_hrid(usr.hrid()).is_some());
+    }
+
+    #[test]
+    fn excluded_files_are_not_overwritten() {
+        let (tmp, _) = setup_directory_with_config("exclude = [\"USR-001.md\"]");
+        let excluded = tmp.path().join("USR-001.md");
+        std::fs::write(&excluded, "keep").unwrap();
+        let mut dir = Directory::new(tmp.path().to_path_buf()).unwrap();
+
+        let added = dir.add_requirement("USR", "# New".to_string()).unwrap();
+        dir.flush().unwrap();
+        assert_eq!(added.hrid(), &"USR-002".parse().unwrap());
+        assert!(matches!(
+            dir.rename_requirement(added.hrid(), &"USR-001".parse().unwrap()),
+            Err(RenameRequirementError::DestinationOccupied { .. })
+        ));
+        assert!(matches!(
+            dir.move_requirement(added.hrid(), excluded.clone()),
+            Err(MoveRequirementError::DestinationOccupied { .. })
+        ));
+
+        // A misplaced requirement that belongs at the excluded path.
+        let misplaced = tmp.path().join("misplaced.md");
+        let content = std::fs::read_to_string(tmp.path().join("USR-002.md")).unwrap();
+        std::fs::remove_file(tmp.path().join("USR-002.md")).unwrap();
+        std::fs::write(&misplaced, content.replace("USR-002", "USR-001")).unwrap();
+        let mut dir = Directory::new(tmp.path().to_path_buf()).unwrap();
+        assert!(matches!(
+            dir.sync_paths(),
+            Err(crate::storage::directory::SyncPathsError::WouldOverwrite { .. })
+        ));
+
+        assert_eq!(std::fs::read_to_string(excluded).unwrap(), "keep");
+        assert!(misplaced.exists());
     }
 
     #[test]

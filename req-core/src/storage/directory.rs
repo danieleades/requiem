@@ -83,11 +83,19 @@ impl Directory {
     /// Whether writing a requirement to `destination` would replace a file
     /// that isn't its own.
     ///
-    /// The file may not belong to any loaded requirement: with
-    /// `allow_unrecognised`, files that can't be parsed are skipped on load.
+    /// The file may not belong to any loaded requirement: excluded files are
+    /// skipped on load, as are files that can't be parsed with
+    /// `allow_unrecognised`.
     /// Files already queued for deletion don't count.
     fn would_overwrite(&self, destination: &Path, current: Option<&Path>) -> bool {
         !self.deletions.contains(destination) && is_occupied(destination, current)
+    }
+
+    /// Whether the configuration excludes a path below the root.
+    #[must_use]
+    pub fn is_excluded(&self, path: &Path) -> bool {
+        path.strip_prefix(&self.root)
+            .is_ok_and(|path| self.config.is_excluded(path))
     }
 
     /// Returns the actual filesystem path where a requirement was loaded from.

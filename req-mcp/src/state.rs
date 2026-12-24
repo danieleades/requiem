@@ -154,7 +154,7 @@ fn reload(previous: &Directory) -> Result<Directory, String> {
 
     let loaded: HashSet<&Path> = paths(&current).collect();
     let mut unreadable: Vec<PathBuf> = paths(previous)
-        .filter(|path| !loaded.contains(path) && path.exists())
+        .filter(|path| !loaded.contains(path) && !current.is_excluded(path) && path.exists())
         .map(Path::to_path_buf)
         .collect();
     drop(loaded);

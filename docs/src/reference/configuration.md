@@ -35,6 +35,7 @@ _version = "1"
 allowed_kinds = ["USR", "SYS", "SWR", "TST"]
 digits = 3
 allow_unrecognised = false
+exclude = ["README.md", "drafts/**"]
 subfolders_are_namespaces = false
 ```
 
@@ -276,7 +277,7 @@ Error: Failed to parse config file: digits must be positive
 
 ### `allow_unrecognised`
 
-Allow markdown files that don't match HRID pattern.
+Allow markdown files that can't be parsed as requirements. The content decides, not the filename.
 
 **Type**: Boolean
 
@@ -301,9 +302,9 @@ allow_unrecognised = true
 ```
 docs/
 ├── config.toml
-├── USR-001.md     ← Loaded (valid HRID)
-├── USR-002.md     ← Loaded (valid HRID)
-└── README.md      ← ERROR: Not a valid HRID
+├── USR-001.md     ← Loaded
+├── USR-002.md     ← Loaded
+└── README.md      ← ERROR: No requirement frontmatter
 ```
 
 Error during `req clean`:
@@ -315,9 +316,9 @@ Error: Unrecognised file: README.md
 ```
 docs/
 ├── config.toml
-├── USR-001.md     ← Loaded (valid HRID)
-├── USR-002.md     ← Loaded (valid HRID)
-└── README.md      ← Ignored (not a valid HRID)
+├── USR-001.md     ← Loaded
+├── USR-002.md     ← Loaded
+└── README.md      ← Ignored
 ```
 
 No error; `README.md` is silently skipped. Files that are evidently meant to be requirements but cannot be parsed are skipped too, but `req validate` reports them.
@@ -327,12 +328,14 @@ No error; `README.md` is silently skipped. Files that are evidently meant to be 
 **Use `false` (default)**:
 - Dedicated requirements directory
 - Strict validation desired
-- Catch typos in filenames
+- Broken requirements must be errors
 
 **Use `true`**:
 - Requirements mixed with MdBook/Sphinx content
 - Documentation and requirements in same directory
 - Legacy projects with existing non-requirement files
+
+To skip only a few known files, such as a README, use [`exclude`](#exclude) instead: broken requirements are then still errors.
 
 **Examples**:
 
@@ -360,6 +363,36 @@ allow_unrecognised = True  # Wrong: uppercase
 ```
 ```
 Error: Failed to parse config file: invalid value
+```
+
+### `exclude`
+
+Skip files and directories, as though they don't exist.
+
+**Type**: Array of glob patterns
+
+**Required**: No
+
+**Default**: `[]`
+
+**Example**:
+```toml
+exclude = ["README.md", "drafts/**"]
+```
+
+**Matching**:
+- A pattern matches the whole path relative to the requirements root, so `README.md` matches only in the root and `**/README.md` matches at any depth.
+- `?` and `*` match within one file or directory name, `**` matches any number of directories, and `[...]` matches one of a set of characters.
+- A pattern that matches a directory excludes everything in it.
+- Use `/` as the separator on every platform. Matching is case-sensitive.
+
+**Behavior**:
+- `req create` and `req sync` fail if they would put a requirement at an excluded path.
+- Excluded files are never overwritten by other requirements.
+
+**Errors**: A malformed pattern, or one that starts or ends with `/`:
+```
+Error: Failed to parse config file: invalid exclude pattern 'drafts/': must be a path relative to the requirements root, without a leading or trailing '/'
 ```
 
 ### `subfolders_are_namespaces`
@@ -619,6 +652,7 @@ Fields:
 - `allowed_kinds` (optional)
 - `digits` (optional)
 - `allow_unrecognised` (optional)
+- `exclude` (optional)
 - `subfolders_are_namespaces` (optional)
 
 ### Future Versions
@@ -696,11 +730,12 @@ allowed_kinds = []  # Allow all kinds
 
 **Problem**: Valid requirement files not loaded.
 
-**Diagnosis**: Check filename matches HRID pattern.
+**Diagnosis**: Run `req validate` to list requirements that cannot be parsed.
 
 **Solution**:
-- Ensure filename is `{KIND}-{ID}.md`
+- Ensure the file has the `.md` extension and valid frontmatter
 - Set `allow_unrecognised = false` to get error messages
+- Check that no `exclude` pattern matches the file
 
 ## Summary
 
@@ -715,13 +750,14 @@ allowed_kinds = []  # Allow all kinds
 **Optional fields**:
 - `allowed_kinds`: Restrict requirement kinds (default: `[]`, allow all)
 - `digits`: HRID digit padding (default: `3`)
-- `allow_unrecognised`: Allow non-HRID files (default: `false`)
+- `allow_unrecognised`: Allow files that are not requirements (default: `false`)
+- `exclude`: Files and directories to skip (default: `[]`)
 - `subfolders_are_namespaces`: Use path-based structure (default: `false`)
 
 **Defaults**:
 - All kinds allowed
 - 3-digit HRID padding
-- Strict file validation (non-HRID files rejected)
+- Strict file validation (other markdown files rejected)
 - Filename-based directory structure
 
 ## Next Steps

@@ -221,7 +221,7 @@ impl Loaded {
 pub(super) fn load(root: PathBuf, ignored: &[PathBuf]) -> Result<Loaded, DirectoryLoadError> {
     let config = load_config(&root)?;
     let ignored: HashSet<PathBuf> = ignored.iter().map(|path| lexical_absolute(path)).collect();
-    let md_paths: Vec<PathBuf> = collect_markdown_paths(&root)?
+    let md_paths: Vec<PathBuf> = collect_markdown_paths(&root, &config)?
         .into_iter()
         .filter(|path| !ignored.contains(&lexical_absolute(path)))
         .collect();
@@ -331,7 +331,10 @@ pub(super) fn lexical_absolute(path: &Path) -> PathBuf {
     resolved
 }
 
-fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadError> {
+fn collect_markdown_paths(
+    root: &Path,
+    config: &Config,
+) -> Result<Vec<PathBuf>, DirectoryLoadError> {
     // A root that doesn't exist yet is an empty store, not an error.
     if !root.exists() {
         return Ok(Vec::new());
@@ -340,7 +343,17 @@ fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadE
     let mut paths = Vec::new();
     // Sorted so that which file counts as the duplicate, and the order problems
     // are reported in, do not depend on the filesystem.
-    for entry in WalkDir::new(root).sort_by_file_name() {
+    let entries = WalkDir::new(root)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|entry| {
+            // Excluded directories are not read at all.
+            !entry
+                .path()
+                .strip_prefix(root)
+                .is_ok_and(|path| config.is_excluded(path))
+        });
+    for entry in entries {
         // Traversal errors (unreadable directories, dangling links) must
         // surface: silently skipping them would make requirements vanish.
         let entry = entry?;
@@ -535,6 +548,47 @@ mod tests {
 
         std::fs::set_permissions(&sub, original_perms).unwrap();
         assert!(matches!(result, Err(DirectoryLoadError::Walk(_))));
+    }
+
+    #[test]
+    fn excluded_files_are_not_loaded() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let write = |path: &str, content: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        };
+        let requirement = |hrid: &str, id: u32| {
+            format!(
+                "---\n_version: '1'\nuuid: 00000000-0000-4000-8000-{id:012}\ncreated: \
+                 2025-01-01T00:00:00Z\n---\n# {hrid} Title\n"
+            )
+        };
+        write(
+            ".req/config.toml",
+            "_version = \"1\"\nexclude = [\"README.md\", \"drafts/**\", \"a/old\"]\n",
+        );
+        write("README.md", "# Read me\n");
+        write("USR-001.md", &requirement("USR-001", 1));
+        write("a/b/USR-002.md", &requirement("USR-002", 2));
+        // Loading either of these would be an error.
+        write("drafts/x/USR-001.md", &requirement("USR-001", 3));
+        write("a/old/USR-002.md", "broken");
+
+        let dir = Directory::new(root.to_path_buf()).unwrap();
+        assert_eq!(dir.requirements().count(), 2);
+        let lenient = Directory::load_lenient(root.to_path_buf()).unwrap();
+        assert!(!lenient.problems.has_file_problems());
+        assert_eq!(lenient.directory.requirements().count(), 2);
+
+        // The name is only excluded in the root.
+        write("a/README.md", "# Read me\n");
+        assert!(matches!(
+            Directory::new(root.to_path_buf()),
+            Err(DirectoryLoadError::UnrecognisedFiles(files))
+                if files.len() == 1 && files[0].0 == root.join("a").join("README.md")
+        ));
     }
 
     #[test]

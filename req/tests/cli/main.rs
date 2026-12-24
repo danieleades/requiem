@@ -13,6 +13,7 @@ mod complete;
 mod config;
 mod create;
 mod delete;
+mod exclude;
 mod frontmatter;
 mod kind;
 mod link;

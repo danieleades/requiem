@@ -257,11 +257,13 @@ COMPONENT-SUBCOMPONENT-SWR-123.md
 
 **Extension**: Must be `.md`.
 
-**HRID Consistency**: The HRID in the filename should match the HRID in the first heading. For example, `USR-001.md` should contain `# USR-001 Title`. The filename is authoritative for determining the HRID.
+**HRID Consistency**: The HRID in the filename should match the HRID in the first heading. For example, `USR-001.md` should contain `# USR-001 Title`. The heading is authoritative for determining the HRID.
 
-If the filename doesn't match the HRID format, Requiem will:
+If a markdown file cannot be parsed as a requirement, Requiem will:
 - Ignore the file (if `allow_unrecognised = true` in config)
 - Return an error (if `allow_unrecognised = false`, the default)
+
+Files matching [`exclude`](../reference/configuration.md#exclude) are always skipped.
 
 ## Parsing Rules
 

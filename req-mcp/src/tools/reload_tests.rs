@@ -277,6 +277,25 @@ async fn half_written_file_is_not_a_deletion_when_unrecognised_files_are_allowed
 }
 
 #[tokio::test]
+async fn newly_excluded_file_is_treated_as_deleted() {
+    let f = Fixture::new();
+    fs::write(
+        f.path(".req/config.toml"),
+        "_version = \"1\"\nexclude = [\"SYS-*.md\"]\n",
+    )
+    .unwrap();
+
+    let result = f.get("USR-001").await.unwrap();
+    assert_eq!(data(&result)["children"], json!([]));
+    assert!(data(&result).get("stale").is_none());
+
+    let created = f
+        .create(json!({ "kind": "SYS", "title": "T", "body": "B" }))
+        .await;
+    assert!(created.unwrap_err().message.contains("excluded"));
+}
+
+#[tokio::test]
 async fn create_does_not_overwrite_a_file_that_was_never_readable() {
     let f = Fixture::with_config("_version = \"1\"\nallow_unrecognised = true\n");
     fs::write(f.path("USR-002.md"), BROKEN).unwrap();

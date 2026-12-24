@@ -42,6 +42,10 @@ fn add_requirement_error(kind: &str, error: &AddRequirementError) -> McpError {
             "kind is not allowed by configuration",
             Some(json!({ "kind": kind, "allowed_kinds": allowed_kinds })),
         ),
+        AddRequirementError::ExcludedPath { path } => McpError::invalid_params(
+            "the requirement's path is excluded by configuration",
+            Some(json!({ "path": path.display().to_string() })),
+        ),
     }
 }
 

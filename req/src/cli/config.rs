@@ -22,7 +22,8 @@ use crate::cli::terminal::Colorize;
 ///   `allow_unrecognised`         Allow non-HRID markdown files (default:
 /// false)
 ///
-/// Note: Use 'req kind' commands to manage `allowed_kinds` configuration.
+/// Note: Use 'req kind' commands to manage `allowed_kinds` configuration. Edit
+/// the file to change `exclude`.
 pub struct Command {
     #[command(subcommand)]
     command: ConfigCommand,
@@ -38,7 +39,7 @@ enum ConfigCommand {
         /// Configuration key to retrieve
         ///
         /// Available keys: `subfolders_are_namespaces`, digits,
-        /// `allow_unrecognised`, `allowed_kinds`
+        /// `allow_unrecognised`, `allowed_kinds`, `exclude`
         key: String,
     },
 
@@ -94,6 +95,7 @@ impl Command {
         } else {
             println!("  allowed_kinds: {:?}", config.allowed_kinds());
         }
+        println!("  exclude: {:?}", config.exclude().collect::<Vec<_>>());
         Ok(())
     }
 
@@ -123,10 +125,20 @@ impl Command {
                     }
                 }
             }
+            "exclude" => {
+                if config.exclude().next().is_none() {
+                    println!("[]");
+                } else {
+                    for pattern in config.exclude() {
+                        println!("{pattern}");
+                    }
+                }
+            }
             _ => {
                 anyhow::bail!(
                     "Unknown configuration key: '{key}'\n\nAvailable keys:\n  \
-                     subfolders_are_namespaces\n  digits\n  allow_unrecognised\n  allowed_kinds",
+                     subfolders_are_namespaces\n  digits\n  allow_unrecognised\n  allowed_kinds\n  \
+                     exclude",
                 );
             }
         }

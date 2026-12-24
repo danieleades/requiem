@@ -45,6 +45,9 @@ digits = 3
 
 # Allow non-requirement markdown files
 allow_unrecognised = false
+
+# Skip these files and directories
+exclude = ["README.md", "drafts/**"]
 ```
 
 ## Configuration Options
@@ -183,17 +186,16 @@ allow_unrecognised = false
 
 **Default**: `false`
 
-**Purpose**: Controls whether markdown files that don't match the HRID pattern are allowed in the requirements directory.
+**Purpose**: Controls whether markdown files that can't be parsed as requirements are allowed in the requirements directory.
 
 **Behavior**:
 
 **`false` (default - strict mode)**:
-- Only files matching the HRID pattern (e.g., `USR-001.md`) are allowed
-- Any other `.md` file causes an error during loading
+- Any `.md` file that is not a valid requirement causes an error during loading
 - Ensures clean, requirements-only directory
 
 **`true` (permissive mode)**:
-- Files with non-HRID names are silently ignored
+- Files that cannot be parsed are skipped, including broken requirements; `req validate` reports those
 - Useful when requirements live alongside other documentation
 
 **When to use `true`**:
@@ -202,7 +204,7 @@ allow_unrecognised = false
 ```
 docs/
 ├── config.toml          ← allow_unrecognised = true
-├── introduction.md      ← Ignored (not an HRID)
+├── introduction.md      ← Ignored (not a requirement)
 ├── architecture.md      ← Ignored
 ├── USR-001.md          ← Loaded as requirement
 └── USR-002.md          ← Loaded as requirement
@@ -221,13 +223,29 @@ project-docs/
 **When to use `false` (default)**:
 - Dedicated requirements directory
 - Strict separation between requirements and other docs
-- Catch typos (e.g., `US-001.md` instead of `USR-001.md`)
+- Broken requirements must be errors
 
 **Error example with `allow_unrecognised = false`**:
 ```bash
 $ req clean
 Error: Unrecognised file: README.md
 ```
+
+To skip only a few known files, prefer `exclude`.
+
+### `exclude` (optional)
+
+```toml
+exclude = ["README.md", "drafts/**"]
+```
+
+**Type**: Array of glob patterns
+
+**Default**: `[]`
+
+**Purpose**: Skips matching files and directories, as though they don't exist. Unlike with `allow_unrecognised = true`, a broken requirement anywhere else is still an error.
+
+Patterns match the whole path relative to the requirements root: `README.md` matches only in the root, `**/README.md` at any depth. See the [reference](../reference/configuration.md#exclude) for details.
 
 ## Configuration Strategy
 
@@ -362,7 +380,7 @@ Use a TOML validator or linter if needed.
 
 **Solution**:
 1. Check `allowed_kinds` - ensure the kinds you're using are listed
-2. Check `allow_unrecognised` - set to `true` if mixing requirements with other docs
+2. Check `allow_unrecognised` - set to `true` if mixing requirements with other docs, or list the other files in `exclude`
 3. Check requirement files for YAML formatting errors or missing required fields
 
 ## Future Configuration Options

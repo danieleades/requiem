@@ -79,6 +79,19 @@ pub enum SyncPathsError {
         to: PathBuf,
     },
 
+    /// A requirement's canonical location is skipped on load.
+    #[error(
+        "cannot move {} to {}, which is excluded by the `exclude` setting",
+        .from.display(),
+        .to.display()
+    )]
+    Excluded {
+        /// The current path of the requirement.
+        from: PathBuf,
+        /// The canonical path of the requirement.
+        to: PathBuf,
+    },
+
     /// The directory that should contain the requirement could not be created.
     #[error("Failed to create directory {}: {source}", .path.display())]
     CreateDirectory {
@@ -148,12 +161,13 @@ impl Directory {
     }
 
     /// Check that moving requirements to their canonical locations would not
-    /// overwrite any files.
+    /// overwrite any files or put requirements at excluded paths.
     ///
     /// # Errors
     ///
-    /// Returns [`SyncPathsError::WouldOverwrite`] for the first requirement
-    /// whose canonical location is occupied by another file.
+    /// Returns [`SyncPathsError::WouldOverwrite`] or
+    /// [`SyncPathsError::Excluded`] for the first requirement whose canonical
+    /// location is occupied by another file or excluded.
     pub fn check_sync_paths(&self) -> Result<(), SyncPathsError> {
         for (_, from, to) in self.check_path_drift() {
             self.check_move(&from, &to)?;
@@ -168,16 +182,23 @@ impl Directory {
                 to: to.to_path_buf(),
             });
         }
+        if self.is_excluded(to) {
+            return Err(SyncPathsError::Excluded {
+                from: from.to_path_buf(),
+                to: to.to_path_buf(),
+            });
+        }
         Ok(())
     }
 
     /// Move requirements to their canonical locations.
     ///
-    /// Nothing is moved if any of the moves would overwrite another file.
+    /// Nothing is moved if any of the moves would overwrite another file or
+    /// end at an excluded path.
     ///
     /// # Errors
     ///
-    /// Returns an error if a move would overwrite another file, a target
+    /// Returns an error if a move would do either of these, a target
     /// directory cannot be created or a file cannot be moved.
     pub fn sync_paths(&mut self) -> Result<Vec<(Hrid, PathBuf, PathBuf)>, SyncPathsError> {
         let misplaced = self.check_path_drift();

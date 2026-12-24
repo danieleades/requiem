@@ -531,7 +531,7 @@ Requirement text here.
 ### Configuration-Based Validation
 
 - HRID KIND in `allowed_kinds` (if configured)
-- File follows naming convention (if `allow_unrecognised = false`)
+- Every markdown file that is not excluded is a valid requirement (if `allow_unrecognised = false`)
 
 ## Canonical Example
 

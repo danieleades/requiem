@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `exclude` setting lists glob patterns for files and directories to skip ([#24](https://github.com/danieleades/requiem/issues/24))
 - `req review --accept --dry-run` lists the links that would be accepted, without changing them
 - `req complete` generates completion scripts for bash, elvish, fish, PowerShell and zsh
 - The unstable `unstable-hrid-completion` Cargo feature adds HRIDs to shell completion

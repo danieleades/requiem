@@ -1,7 +1,10 @@
 //! Repository configuration loaded from `.req/config.toml`: HRID
 //! formatting, allowed kinds, and per-kind metadata.
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Component, Path},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +40,9 @@ pub struct Config {
     /// with names that are not valid HRIDs
     pub allow_unrecognised: bool,
 
+    /// Patterns for files and directories to skip.
+    exclude: Vec<ExcludePattern>,
+
     /// Whether subfolder paths contribute to the namespace of requirements.
     ///
     /// When `false` (default): The full HRID is encoded in the filename.
@@ -58,6 +64,7 @@ impl Default for Config {
             kind_metadata: HashMap::new(),
             digits: default_digits(),
             allow_unrecognised: false,
+            exclude: Vec::new(),
             subfolders_are_namespaces: false,
         }
     }
@@ -153,6 +160,34 @@ impl Config {
         self.allowed_kinds.is_empty() || self.allowed_kinds.iter().any(|k| k == kind)
     }
 
+    /// Returns the patterns for files and directories to skip.
+    pub fn exclude(&self) -> impl Iterator<Item = &str> {
+        self.exclude.iter().map(|pattern| pattern.0.as_str())
+    }
+
+    /// Checks if a path is excluded by the configuration.
+    ///
+    /// The path must be relative to the requirements root. It is excluded if
+    /// a pattern matches it or any directory containing it.
+    #[must_use]
+    pub fn is_excluded(&self, path: &Path) -> bool {
+        if self.exclude.is_empty() {
+            return false;
+        }
+
+        // Patterns use `/` on every platform.
+        let mut prefix = String::new();
+        path.components()
+            .filter(|component| matches!(component, Component::Normal(_)))
+            .any(|component| {
+                if !prefix.is_empty() {
+                    prefix.push('/');
+                }
+                prefix.push_str(&component.as_os_str().to_string_lossy());
+                self.exclude.iter().any(|pattern| pattern.matches(&prefix))
+            })
+    }
+
     /// Sets the `subfolders_are_namespaces` configuration option.
     pub const fn set_subfolders_are_namespaces(&mut self, value: bool) {
         self.subfolders_are_namespaces = value;
@@ -232,6 +267,47 @@ pub struct KindMetadata {
     pub description: Option<String>,
 }
 
+/// A glob pattern matched against whole paths relative to the root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+struct ExcludePattern(glob::Pattern);
+
+impl ExcludePattern {
+    fn matches(&self, path: &str) -> bool {
+        let options = glob::MatchOptions {
+            require_literal_separator: true,
+            ..glob::MatchOptions::new()
+        };
+        self.0.matches_with(path, options)
+    }
+}
+
+impl TryFrom<String> for ExcludePattern {
+    type Error = String;
+
+    fn try_from(pattern: String) -> Result<Self, Self::Error> {
+        // Such patterns could never match.
+        if pattern
+            .split('/')
+            .any(|part| matches!(part, "" | "." | ".."))
+        {
+            return Err(format!(
+                "invalid exclude pattern '{pattern}': must be a path relative to the requirements \
+                 root, without a leading or trailing '/'"
+            ));
+        }
+        glob::Pattern::new(&pattern)
+            .map(Self)
+            .map_err(|e| format!("invalid exclude pattern '{pattern}': {e}"))
+    }
+}
+
+impl From<ExcludePattern> for String {
+    fn from(pattern: ExcludePattern) -> Self {
+        pattern.0.as_str().to_owned()
+    }
+}
+
 /// The serialized versions of the configuration.
 /// This allows for future changes to the configuration format and to the domain
 /// type without breaking compatibility.
@@ -255,6 +331,9 @@ enum Versions {
         #[serde(default)]
         allow_unrecognised: bool,
 
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exclude: Vec<ExcludePattern>,
+
         /// Deprecated: This field is no longer used but kept for backward
         /// compatibility
         #[serde(default, skip_serializing)]
@@ -272,6 +351,7 @@ impl From<Versions> for super::Config {
                 allowed_kinds,
                 digits,
                 allow_unrecognised,
+                exclude,
                 allow_invalid: _, // Ignored for backward compatibility
                 subfolders_are_namespaces,
             } => Self {
@@ -290,6 +370,7 @@ impl From<Versions> for super::Config {
                     .collect(),
                 digits,
                 allow_unrecognised,
+                exclude,
                 subfolders_are_namespaces,
             },
         }
@@ -303,6 +384,7 @@ impl From<super::Config> for Versions {
             mut kind_metadata,
             digits,
             allow_unrecognised,
+            exclude,
             subfolders_are_namespaces,
         } = config;
 
@@ -323,6 +405,7 @@ impl From<super::Config> for Versions {
             allowed_kinds: serialized_kinds,
             digits,
             allow_unrecognised,
+            exclude,
             allow_invalid: false, // No longer used
             subfolders_are_namespaces,
         }
@@ -363,6 +446,8 @@ impl AllowedKindEntry {
 mod tests {
     use std::io::Write;
 
+    use test_case::test_case;
+
     use super::*;
 
     #[test]
@@ -401,6 +486,56 @@ mod tests {
 
         let error = Config::load(file.path()).unwrap_err();
         assert!(error.starts_with("Failed to parse config file:"));
+    }
+
+    fn excluding(patterns: &str) -> Result<Config, String> {
+        toml::from_str(&format!("_version = \"1\"\nexclude = {patterns}\n"))
+            .map_err(|e| e.to_string())
+    }
+
+    #[test_case("README.md", "README.md", true; "file in the root")]
+    #[test_case("README.md", "docs/README.md", false; "names match only in the root")]
+    #[test_case("README.md", "readme.md", false; "case sensitive")]
+    #[test_case("**/README.md", "README.md", true; "any depth includes the root")]
+    #[test_case("**/README.md", "a/b/README.md", true; "any depth")]
+    #[test_case("*.md", "a/b.md", false; "star stays within a directory")]
+    #[test_case("*/b.md", "a/b.md", true; "star matches a directory")]
+    #[test_case("drafts/**", "drafts/a/b.md", true; "everything below")]
+    #[test_case("drafts/**", "drafts.md", false; "similar name")]
+    #[test_case("drafts", "drafts/a/b.md", true; "directory")]
+    #[test_case("drafts", "a/drafts/b.md", false; "nested directory")]
+    #[test_case("**", "", false; "the root itself")]
+    fn exclude_patterns(pattern: &str, path: &str, excluded: bool) {
+        let config = excluding(&format!("[\"{pattern}\"]")).unwrap();
+        // Use the platform's separators.
+        let path: std::path::PathBuf = path.split('/').collect();
+        assert_eq!(config.is_excluded(&path), excluded);
+    }
+
+    #[test_case("a[b"; "unclosed bracket")]
+    #[test_case("a**"; "partial recursive wildcard")]
+    #[test_case(""; "empty")]
+    #[test_case("/README.md"; "absolute")]
+    #[test_case("./README.md"; "leading dot")]
+    #[test_case("drafts/"; "trailing slash")]
+    fn invalid_exclude_pattern_is_named(pattern: &str) {
+        let error = excluding(&format!("[\"ok.md\", \"{pattern}\"]")).unwrap_err();
+        assert!(
+            error.contains(&format!("invalid exclude pattern '{pattern}'")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn exclude_is_saved_unless_empty() {
+        let config = excluding(r#"["README.md", "drafts/**"]"#).unwrap();
+        let toml = toml::to_string(&config).unwrap();
+        assert_eq!(toml::from_str::<Config>(&toml).unwrap(), config);
+        assert!(config.exclude().eq(["README.md", "drafts/**"]));
+
+        assert_eq!(excluding("[]").unwrap(), Config::default());
+        let toml = toml::to_string(&Config::default()).unwrap();
+        assert!(!toml.contains("exclude"), "{toml}");
     }
 
     #[test]

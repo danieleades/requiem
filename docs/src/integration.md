@@ -106,7 +106,7 @@ docs/
 └── SYS-001.md      ← Mixed with docs
 ```
 
-Configuration: `allow_unrecognised = true` (to ignore non-requirement markdown files).
+Configuration: `exclude = ["user-guide.md", "architecture.md"]` to skip known files, or `allow_unrecognised = true` to ignore all non-requirement markdown files.
 
 **Best for**: Integrated documentation, technical specifications.
 
