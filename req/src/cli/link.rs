@@ -79,9 +79,11 @@ mod tests {
 
         let directory = Directory::new(root).expect("failed to load directory");
         let reloaded_child = collect_child(&directory, "USR");
-        assert!(reloaded_child
-            .parents
-            .iter()
-            .any(|(_uuid, info)| info.hrid == *parent.hrid()));
+        assert!(
+            reloaded_child
+                .parents
+                .iter()
+                .any(|(_uuid, info)| info.hrid == *parent.hrid())
+        );
     }
 }

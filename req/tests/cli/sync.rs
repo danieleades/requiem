@@ -2,7 +2,7 @@
 
 use tempfile::TempDir;
 
-use super::{assert_code, req, req_ok, requirement, snapshot, stderr, write, A, B, C};
+use super::{A, B, C, assert_code, req, req_ok, requirement, snapshot, stderr, write};
 
 #[test]
 fn paths_refuses_to_overwrite_and_moves_nothing() {

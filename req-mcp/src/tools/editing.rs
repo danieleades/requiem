@@ -19,14 +19,14 @@ mod review;
 mod tests;
 mod update;
 
-pub use create::{create_requirement, CreateRequirementParams};
-pub use delete::{delete_requirement, DeleteRequirementParams};
-pub use kind::{create_requirement_kind, CreateRequirementKindParams};
+pub use create::{CreateRequirementParams, create_requirement};
+pub use delete::{DeleteRequirementParams, delete_requirement};
+pub use kind::{CreateRequirementKindParams, create_requirement_kind};
 pub use link::{
-    link_requirement, unlink_requirement, LinkRequirementParams, UnlinkRequirementParams,
+    LinkRequirementParams, UnlinkRequirementParams, link_requirement, unlink_requirement,
 };
-pub use review::{review_requirement, ReviewRequirementParams};
-pub use update::{update_requirement, UpdateRequirementParams};
+pub use review::{ReviewRequirementParams, review_requirement};
+pub use update::{UpdateRequirementParams, update_requirement};
 
 /// Fail unless a requirement exists. `role` says what the caller needs it for,
 /// such as "parent".

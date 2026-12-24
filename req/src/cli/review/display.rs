@@ -2,7 +2,7 @@
 
 use requiem_core::{Directory, SuspectLink};
 
-use super::{display_path, Command, GroupBy};
+use super::{Command, GroupBy, display_path};
 use crate::cli::terminal::Colorize;
 
 /// Serialize one suspect link for the JSON and NDJSON formats.

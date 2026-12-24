@@ -1,9 +1,9 @@
 //! The individual repository health checks.
 
 use requiem_core::{
+    Directory,
     domain::TreeInsertError,
     storage::{LoadError, LoadProblems},
-    Directory,
 };
 
 use super::{LinkIssue, PathIssue, StructureIssue, StructureIssueKind, SuspectIssue};

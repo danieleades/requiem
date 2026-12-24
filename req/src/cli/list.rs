@@ -28,8 +28,8 @@ use entry::Entries;
 use filter::Filters;
 use render::{ListColumn, Renderer};
 use row::{
-    apply_offset_limit, apply_sort, augment_with_context, produce_base_rows,
-    produce_direction_rows, produce_tree_rows, resolve_depth, truncation_count, Direction, Row,
+    Direction, Row, apply_offset_limit, apply_sort, augment_with_context, produce_base_rows,
+    produce_direction_rows, produce_tree_rows, resolve_depth, truncation_count,
 };
 
 const DEFAULT_LIMIT: usize = 200;
@@ -276,9 +276,9 @@ mod fixtures {
     use uuid::Uuid;
 
     use super::{
+        Hrid,
         entry::{Entries, Entry, LinkRef},
         filter::Filters,
-        Hrid,
     };
 
     // Indices of the entries returned by `entries`.

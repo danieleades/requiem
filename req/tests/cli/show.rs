@@ -2,10 +2,10 @@
 
 use std::fs;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{assert_code, req, req_ok, requirement, stderr, write, A, B, C};
+use super::{A, B, C, assert_code, req, req_ok, requirement, stderr, write};
 
 /// SYS-001 has the parent USR-001 and the child TST-001.
 fn store() -> TempDir {

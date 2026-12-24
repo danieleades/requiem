@@ -1,6 +1,6 @@
 //! Terminal capability detection and utilities
 
-use owo_colors::{colors::css, OwoColorize};
+use owo_colors::{OwoColorize, colors::css};
 
 /// Detects whether colored output should be enabled
 pub fn supports_color() -> bool {

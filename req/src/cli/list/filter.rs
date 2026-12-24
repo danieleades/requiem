@@ -3,7 +3,7 @@
 use anyhow::Context;
 use regex::Regex;
 
-use super::{entry::Entry, List};
+use super::{List, entry::Entry};
 
 /// Compiled filters derived from the command-line arguments.
 #[derive(Debug, Clone)]
@@ -165,7 +165,7 @@ mod tests {
     use regex::Regex;
 
     use super::{
-        super::fixtures::{entries, no_filters, CHILD, LEAF, ROOT, SIBLING},
+        super::fixtures::{CHILD, LEAF, ROOT, SIBLING, entries, no_filters},
         Filters,
     };
 

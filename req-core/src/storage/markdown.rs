@@ -12,11 +12,11 @@ use std::{
 };
 
 use crate::{
-    domain::{
-        requirement::{Content, Metadata, Parent as DomainParent},
-        Hrid, HridError,
-    },
     Requirement,
+    domain::{
+        Hrid, HridError,
+        requirement::{Content, Metadata, Parent as DomainParent},
+    },
 };
 
 mod content;
@@ -24,7 +24,7 @@ mod frontmatter;
 
 pub(crate) use content::{parse_content, trim_empty_lines};
 use frontmatter::FrontMatter;
-pub use frontmatter::{hrid_as_string, hrid_from_string, Parent};
+pub use frontmatter::{Parent, hrid_as_string, hrid_from_string};
 
 /// A requirement serialized in markdown format with YAML frontmatter.
 #[derive(Debug, Clone)]
@@ -679,10 +679,12 @@ tags:
         assert_eq!(requirement.hrid, req_hrid());
         assert!(requirement.frontmatter.tags.contains("tag with spaces"));
         assert!(requirement.frontmatter.tags.contains("tag-with-dashes"));
-        assert!(requirement
-            .frontmatter
-            .tags
-            .contains("tag_with_underscores"));
+        assert!(
+            requirement
+                .frontmatter
+                .tags
+                .contains("tag_with_underscores")
+        );
     }
 
     #[test]

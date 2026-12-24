@@ -5,8 +5,8 @@
 
 use std::{num::NonZeroUsize, path::PathBuf};
 
-use criterion::{criterion_group, criterion_main, Criterion};
-use requiem_core::{domain::hrid::KindString, Directory, Hrid, Requirement};
+use criterion::{Criterion, criterion_group, criterion_main};
+use requiem_core::{Directory, Hrid, Requirement, domain::hrid::KindString};
 use tempfile::TempDir;
 
 /// Generates a large number of interlinked documents

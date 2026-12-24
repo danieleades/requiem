@@ -7,11 +7,11 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::{
-    domain::{
-        requirement::{ContentRef, Parent},
-        Hrid,
-    },
     Requirement,
+    domain::{
+        Hrid,
+        requirement::{ContentRef, Parent},
+    },
 };
 
 /// A borrowed view of a requirement, suitable for serialization.

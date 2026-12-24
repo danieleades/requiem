@@ -21,14 +21,14 @@ use petgraph::graphmap::DiGraphMap;
 use uuid::Uuid;
 
 use crate::{
+    Requirement,
     domain::{
+        Hrid,
         hrid::{KindString, NamespaceSegment},
         requirement::Parent,
         requirement_data::RequirementData,
         requirement_view::RequirementView,
-        Hrid,
     },
-    Requirement,
 };
 
 mod cycle;

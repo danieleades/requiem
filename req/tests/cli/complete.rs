@@ -29,7 +29,7 @@ mod hrids {
 
     use tempfile::TempDir;
 
-    use crate::{assert_code, req, req_ok, requirement, stdout, write, A, B, C};
+    use crate::{A, B, C, assert_code, req, req_ok, requirement, stdout, write};
 
     /// The completions for the last word, requested the way the fish script
     /// does.

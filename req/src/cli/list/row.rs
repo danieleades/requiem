@@ -5,7 +5,7 @@ use std::{
     collections::{HashSet, VecDeque},
 };
 
-use super::{entry::Entries, filter::Filters, SortField};
+use super::{SortField, entry::Entries, filter::Filters};
 
 /// Relationship of a row to the primary targets.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -212,7 +212,7 @@ pub(super) fn apply_offset_limit(
 #[cfg(test)]
 mod tests {
     use super::{
-        super::fixtures::{entries, no_filters, CHILD, LEAF, ROOT, SIBLING},
+        super::fixtures::{CHILD, LEAF, ROOT, SIBLING, entries, no_filters},
         *,
     };
 
