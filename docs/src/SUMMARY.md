@@ -52,7 +52,6 @@
 <!-- requiem:summary:start -->
 - [CLI]()
   - [DFT]()
-    - [CLI-DFT-002: Status command missing git delta and exit behaviour](./requirements/CLI/DFT/002.md)
     - [CLI-DFT-003: List command header/columns deviate from SPC-002](./requirements/CLI/DFT/003.md)
     - [CLI-DFT-005: List command missing load spinner for large repos](./requirements/CLI/DFT/005.md)
     - [CLI-DFT-006: Suspect/review JSON output missing timestamp and loader](./requirements/CLI/DFT/006.md)
