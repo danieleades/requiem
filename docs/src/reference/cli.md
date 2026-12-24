@@ -95,7 +95,7 @@ Exit codes with `--accept`:
 req sync [--what parents|paths|all] [--check] [--dry-run] [--yes] [--quiet]
 ```
 
-`parents` updates stored parent HRIDs in children. `paths` moves files to canonical locations (respecting namespace/path mode). `all` does both. `--check`/`--dry-run` are non-destructive; exit `2` when drift is found.
+`parents` updates stored parent HRIDs in children. `paths` moves files to canonical locations (respecting namespace/path mode). `all` does both. Moving files needs confirmation, even with `--quiet`; `--yes` skips it. Nothing is changed if a move would overwrite another file. `--check`/`--dry-run` are non-destructive, and `--check` exits with `2` when drift is found.
 
 ### validate
 

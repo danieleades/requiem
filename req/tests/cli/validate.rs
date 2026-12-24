@@ -219,7 +219,11 @@ fn fix_still_repairs_undamaged_repositories() {
     let tmp = store("");
     write(&tmp, "misplaced.md", &requirement(A, "USR-001", None));
 
-    let output = req(tmp.path(), &["validate", "--fix", "--yes"]);
+    let output = req(
+        tmp.path(),
+        &["validate", "--fix", "--yes", "--output", "json"],
+    );
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(snapshot(&tmp)[0].0, "USR-001.md");
+    serde_json::from_slice::<Value>(&output.stdout).unwrap();
 }
