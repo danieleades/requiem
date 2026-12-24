@@ -39,6 +39,10 @@ req link SYS-001 USR-001
 req validate
 ```
 
+## Shell Completions
+
+`req complete <SHELL>` prints a completion script for bash, elvish, fish, PowerShell or zsh. See the [installation guide](https://github.com/danieleades/requiem/blob/main/docs/src/getting-started/installation.md#shell-completions) for how to install it.
+
 ## Documentation
 
 See the main repository for full documentation.

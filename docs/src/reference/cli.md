@@ -12,6 +12,7 @@ Current command set for the `req` CLI. The default command is `status`.
 - `list` — filtered listings with relationship views (`parents`, `children`, `tree`, etc.)
 - `show` — pretty detail view of a single requirement
 - `validate` — health checks (file structure, paths, links, suspect links)
+- `complete` — generate a shell completion script
 - `init`, `kind`, `rename`, `move`, `delete`, `config`, `diagnose paths`
 
 ## Global Synopsis
@@ -164,3 +165,11 @@ req diagnose paths
 ```
 
 Reports files that are not at their canonical paths (namespaces/path mode aware).
+
+### complete
+
+```
+req complete <bash|elvish|fish|powershell|zsh>
+```
+
+Prints a completion script for the shell. See [Shell Completions](../getting-started/installation.md#shell-completions) for how to install it.

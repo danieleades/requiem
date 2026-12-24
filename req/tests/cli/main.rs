@@ -9,6 +9,7 @@ use std::{
 
 use tempfile::TempDir;
 
+mod complete;
 mod config;
 mod delete;
 mod kind;
