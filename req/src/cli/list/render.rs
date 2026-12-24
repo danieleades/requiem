@@ -1,14 +1,12 @@
 //! Rendering of list rows as table, JSON, CSV, or tree output.
 
-use std::collections::HashMap;
+use std::io::{self, Write};
 
-use anyhow::Context;
 use clap::ValueEnum;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use super::{
-    entry::Entry,
-    filter::Filters,
+    entry::{Entries, Entry, LinkRef},
     row::{Direction, Row},
     OutputFormat,
 };
@@ -44,23 +42,21 @@ impl ListColumn {
     }
 
     fn value(self, entry: &Entry, digits: usize) -> String {
+        let join_links = |links: &[LinkRef]| {
+            links
+                .iter()
+                .map(|link| link.hrid.display(digits).to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+
         match self {
             Self::Hrid => entry.hrid.display(digits).to_string(),
-            Self::Title => entry.title.clone().unwrap_or_default(),
+            Self::Title => entry.title.clone(),
             Self::Kind => entry.hrid.kind().to_string(),
             Self::Namespace => entry.hrid.namespace().join("-"),
-            Self::Parents => entry
-                .parents
-                .iter()
-                .map(|link| link.hrid.display(digits).to_string())
-                .collect::<Vec<_>>()
-                .join(", "),
-            Self::Children => entry
-                .children
-                .iter()
-                .map(|link| link.hrid.display(digits).to_string())
-                .collect::<Vec<_>>()
-                .join(", "),
+            Self::Parents => join_links(&entry.parents),
+            Self::Children => join_links(&entry.children),
             Self::Tags => entry.tags.join(", "),
             Self::Path => entry.path.display().to_string(),
             Self::Created => entry.created.to_rfc3339(),
@@ -68,263 +64,224 @@ impl ListColumn {
     }
 }
 
-/// A row of output serialized for the JSON format.
-#[derive(Debug, Clone, Serialize)]
-struct SerializableRow<'a> {
-    hrid: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    title: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kind: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    namespace: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parents: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    children: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tags: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    created: Option<String>,
+const TABLE_COLUMNS: &[ListColumn] = &[
+    ListColumn::Hrid,
+    ListColumn::Title,
+    ListColumn::Kind,
+    ListColumn::Parents,
+    ListColumn::Children,
+    ListColumn::Tags,
+];
+
+const CSV_COLUMNS: &[ListColumn] = &[
+    ListColumn::Hrid,
+    ListColumn::Title,
+    ListColumn::Kind,
+    ListColumn::Parents,
+    ListColumn::Children,
+    ListColumn::Tags,
+    ListColumn::Path,
+];
+
+/// How to print rows.
+pub(super) struct Renderer<'a> {
+    pub(super) entries: &'a Entries,
+    /// The columns to print, or empty for the format's defaults.
+    pub(super) columns: &'a [ListColumn],
+    pub(super) output: OutputFormat,
+    /// Draw a tree, whatever the output format.
+    pub(super) tree: bool,
+    pub(super) quiet: bool,
+    pub(super) ascii: bool,
+    /// Text to highlight in titles.
+    pub(super) highlight: Option<&'a str>,
+    pub(super) digits: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn render_rows(
-    rows: Vec<Row>,
-    entries: &[Entry],
-    columns: &[ListColumn],
-    output: OutputFormat,
-    quiet: bool,
-    tree: bool,
-    ascii: bool,
-    filters: &Filters,
-    digits: usize,
-) -> anyhow::Result<()> {
-    if tree {
-        render_tree(&rows, entries, ascii, digits);
-        return Ok(());
-    }
-
-    match output {
-        OutputFormat::Table => {
-            render_table(rows, entries, columns, quiet, filters, digits);
-            Ok(())
+impl Renderer<'_> {
+    pub(super) fn render(&self, rows: &[Row], out: &mut impl Write) -> io::Result<()> {
+        if self.tree {
+            return self.render_tree(rows, out);
         }
-        OutputFormat::Json => render_json(rows, entries, columns, digits),
-        OutputFormat::Csv => {
-            render_csv(rows, entries, columns, quiet, digits);
-            Ok(())
+        match self.output {
+            OutputFormat::Table if self.quiet => self.render_quiet(rows, out),
+            OutputFormat::Table => self.render_table(rows, out),
+            OutputFormat::Json => self.render_json(rows, out),
+            OutputFormat::Csv => self.render_csv(rows, out),
         }
     }
-}
 
-fn render_tree(rows: &[Row], entries: &[Entry], ascii: bool, digits: usize) {
-    if rows.is_empty() {
-        return;
+    const fn columns_or<'c>(&'c self, default: &'c [ListColumn]) -> &'c [ListColumn] {
+        if self.columns.is_empty() {
+            default
+        } else {
+            self.columns
+        }
     }
 
-    // Build parent-child relationships
-    let mut parent_map: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut parent_stack: Vec<usize> = Vec::new();
-
-    for (idx, row) in rows.iter().enumerate() {
-        // Adjust stack to current depth
-        while parent_stack.len() > row.depth {
-            parent_stack.pop();
-        }
-
-        // If we have a parent, record this relationship
-        if let Some(&parent_idx) = parent_stack.last() {
-            parent_map.entry(parent_idx).or_default().push(idx);
-        }
-
-        // This row becomes a potential parent for deeper rows
-        parent_stack.push(idx);
-    }
-
-    // Now render with proper tree structure
-    for (idx, row) in rows.iter().enumerate() {
-        let entry = &entries[row.index];
-
-        // Build the tree prefix
-        let mut prefix = String::new();
-
-        if row.depth > 0 {
-            // Reconstruct parent chain to determine line drawing
-            let mut ancestor_chain: Vec<usize> = Vec::new();
-            let mut search_idx = idx;
-
-            // Walk back to find all ancestors
-            for target_depth in (0..row.depth).rev() {
-                let mut found = false;
-                for search in (0..search_idx).rev() {
-                    if rows[search].depth == target_depth {
-                        ancestor_chain.push(search);
-                        search_idx = search;
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
-                    break;
-                }
-            }
-
-            ancestor_chain.reverse();
-
-            // Draw prefix based on ancestor chain
-            for (d, &ancestor_idx) in ancestor_chain.iter().enumerate() {
-                if d == ancestor_chain.len() - 1 {
-                    // This is our immediate parent - check if we're the last
-                    // child
-                    let is_last_child = parent_map
-                        .get(&ancestor_idx)
-                        .and_then(|children| children.last())
-                        .is_some_and(|&last| last == idx);
-
-                    if is_last_child {
-                        prefix.push_str(if ascii { "`- " } else { "└─ " });
-                    } else {
-                        prefix.push_str(if ascii { "|- " } else { "├─ " });
-                    }
-                } else {
-                    // Earlier ancestor - check if it has more siblings after
-                    let has_more_siblings = if d == 0 {
-                        // Root level - check if there are more roots after this
-                        // ancestor
-                        rows.iter()
-                            .skip(ancestor_idx + 1)
-                            .any(|r| r.depth == rows[ancestor_idx].depth)
-                    } else {
-                        // Non-root - check if ancestor is last child of its
-                        // parent
-                        let ancestor_parent_idx = ancestor_chain.get(d - 1).copied();
-                        ancestor_parent_idx
-                            .and_then(|parent_idx| parent_map.get(&parent_idx))
-                            .and_then(|children| children.last())
-                            .is_some_and(|&last| last != ancestor_idx)
-                    };
-
-                    if has_more_siblings {
-                        prefix.push_str(if ascii { "|  " } else { "│  " });
-                    } else {
-                        prefix.push_str("   ");
-                    }
-                }
-            }
-        }
-
-        // Add direction marker if present
-        let marker = match row.direction {
-            Direction::Up => "↑ ",
-            Direction::Down => "↓ ",
-            Direction::None => "",
+    fn render_tree(&self, rows: &[Row], out: &mut impl Write) -> io::Result<()> {
+        let (branch, last_branch, line) = if self.ascii {
+            ("|- ", "`- ", "|  ")
+        } else {
+            ("├─ ", "└─ ", "│  ")
         };
 
-        let title = entry.title.as_deref().unwrap_or_default();
-        println!("{prefix}{marker}{} {title}", entry.hrid.display(digits));
+        // For each ancestor of the current row, whether more siblings follow
+        // it.
+        let mut open: Vec<bool> = Vec::new();
+        for (row, has_next_sibling) in rows.iter().zip(next_siblings(rows)) {
+            open.resize(row.depth, false);
+
+            let mut prefix = String::new();
+            if row.depth > 0 {
+                // Roots have no lines between them, so start below the root.
+                for &open in &open[1..] {
+                    prefix.push_str(if open { line } else { "   " });
+                }
+                prefix.push_str(if has_next_sibling {
+                    branch
+                } else {
+                    last_branch
+                });
+            }
+            open.push(has_next_sibling);
+
+            let marker = match row.direction {
+                Direction::Up => "↑ ",
+                Direction::Down => "↓ ",
+                Direction::None => "",
+            };
+            let entry = &self.entries[row.index];
+            let hrid = entry.hrid.display(self.digits);
+            writeln!(out, "{prefix}{marker}{hrid} {}", entry.title)?;
+        }
+        Ok(())
+    }
+
+    fn table_cells(&self, row: &Row, columns: &[ListColumn]) -> Vec<String> {
+        columns
+            .iter()
+            .map(|column| {
+                let value = column.value(&self.entries[row.index], self.digits);
+                match (column, self.highlight) {
+                    (ListColumn::Hrid, _) => add_direction(&value, row),
+                    (ListColumn::Title, Some(search)) => highlight_match(&value, search),
+                    _ => value,
+                }
+            })
+            .collect()
+    }
+
+    fn render_quiet(&self, rows: &[Row], out: &mut impl Write) -> io::Result<()> {
+        let columns = self.columns_or(&[ListColumn::Hrid]);
+        for row in rows {
+            writeln!(out, "{}", self.table_cells(row, columns).join("\t"))?;
+        }
+        Ok(())
+    }
+
+    fn render_table(&self, rows: &[Row], out: &mut impl Write) -> io::Result<()> {
+        let columns = self.columns_or(TABLE_COLUMNS);
+        let headers = columns.iter().map(|column| column.header().to_string());
+        let mut table = vec![headers.collect::<Vec<_>>()];
+        table.extend(rows.iter().map(|row| self.table_cells(row, columns)));
+
+        let widths: Vec<usize> = (0..columns.len())
+            .map(|column| {
+                let cells = table.iter().map(|cells| display_width(&cells[column]));
+                cells.max().unwrap_or(0)
+            })
+            .collect();
+        let rule = widths.iter().map(|width| "-".repeat(*width)).collect();
+        table.insert(1, rule);
+
+        for cells in table {
+            for (cell, width) in cells.iter().zip(&widths) {
+                let padding = width - display_width(cell);
+                write!(out, "{cell}{:padding$}  ", "")?;
+            }
+            writeln!(out)?;
+        }
+        Ok(())
+    }
+
+    fn render_json(&self, rows: &[Row], out: &mut impl Write) -> io::Result<()> {
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|row| JsonRow {
+                entry: &self.entries[row.index],
+                columns: self.columns_or(ListColumn::value_variants()),
+                digits: self.digits,
+            })
+            .collect();
+        serde_json::to_writer_pretty(&mut *out, &rows)?;
+        writeln!(out)
+    }
+
+    fn render_csv(&self, rows: &[Row], out: &mut impl Write) -> io::Result<()> {
+        let columns = self.columns_or(CSV_COLUMNS);
+        if !self.quiet {
+            let headers: Vec<_> = columns.iter().map(|column| column.header()).collect();
+            writeln!(out, "{}", headers.join(","))?;
+        }
+        for row in rows {
+            let entry = &self.entries[row.index];
+            let values: Vec<_> = columns
+                .iter()
+                .map(|column| csv_escape(&column.value(entry, self.digits)))
+                .collect();
+            writeln!(out, "{}", values.join(","))?;
+        }
+        Ok(())
     }
 }
 
-fn render_table(
-    rows: Vec<Row>,
-    entries: &[Entry],
-    columns: &[ListColumn],
-    quiet: bool,
-    filters: &Filters,
+/// An entry as a JSON object. The HRID is always included, and fields without
+/// a value are left out.
+struct JsonRow<'a> {
+    entry: &'a Entry,
+    columns: &'a [ListColumn],
     digits: usize,
-) {
-    let selected_columns = if columns.is_empty() {
-        if quiet {
-            vec![ListColumn::Hrid]
-        } else {
-            vec![
-                ListColumn::Hrid,
-                ListColumn::Title,
-                ListColumn::Kind,
-                ListColumn::Parents,
-                ListColumn::Children,
-                ListColumn::Tags,
-            ]
-        }
-    } else {
-        columns.to_vec()
-    };
+}
 
-    let mut headers = Vec::new();
-    let mut data: Vec<Vec<String>> = Vec::new();
-
-    if !quiet {
-        headers = selected_columns
+impl Serialize for JsonRow<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let fields = ListColumn::value_variants()
             .iter()
-            .map(|column| column.header().to_string())
-            .collect();
+            .filter(|column| **column == ListColumn::Hrid || self.columns.contains(column))
+            .map(|column| (*column, column.value(self.entry, self.digits)))
+            // Titles are a basic part of a requirement, so show empty ones.
+            .filter(|(column, value)| *column == ListColumn::Title || !value.is_empty())
+            .map(|(column, value)| (column.header().to_ascii_lowercase(), value));
+        serializer.collect_map(fields)
     }
+}
 
-    for row in rows {
-        let entry = &entries[row.index];
-        let mut row_data = Vec::new();
-
-        for column in &selected_columns {
-            let mut value = column.value(entry, digits);
-            if *column == ListColumn::Hrid {
-                value = prefix_value(value, row.direction, row.depth);
-            }
-
-            // Apply match highlighting for Title column
-            if *column == ListColumn::Title
-                && let Some(search) = &filters.contains
-            {
-                value = highlight_match(&value, search);
-            }
-
-            row_data.push(value);
-        }
-        data.push(row_data);
-    }
-
-    if quiet {
-        for row in data {
-            println!("{}", row.join("\t"));
-        }
-        return;
-    }
-
-    // Determine column widths for alignment.
-    let widths = headers
+/// For each row of a tree, whether another row with the same parent follows.
+fn next_siblings(rows: &[Row]) -> Vec<bool> {
+    // Going backwards: whether a row was seen at each depth since the last row
+    // that was shallower than it.
+    let mut seen: Vec<bool> = Vec::new();
+    let mut result: Vec<bool> = rows
         .iter()
-        .enumerate()
-        .map(|(idx, header)| {
-            data.iter()
-                .map(|row| display_width(&row[idx]))
-                .max()
-                .unwrap_or(0)
-                .max(display_width(header))
+        .rev()
+        .map(|row| {
+            seen.resize(row.depth + 1, false);
+            std::mem::replace(&mut seen[row.depth], true)
         })
-        .collect::<Vec<_>>();
+        .collect();
+    result.reverse();
+    result
+}
 
-    if !headers.is_empty() {
-        for (header, width) in headers.iter().zip(&widths) {
-            print!("{header:<width$}  ");
-        }
-        println!();
-
-        for width in &widths {
-            print!("{:-<width$}  ", "");
-        }
-        println!();
-    }
-
-    for row in data {
-        for (idx, value) in row.iter().enumerate() {
-            let width = widths[idx];
-            let padding = width.saturating_sub(display_width(value));
-            print!("{value}{:padding$}  ", "");
-        }
-        println!();
-    }
+/// Mark an HRID with one arrow per link between it and the target.
+fn add_direction(hrid: &str, row: &Row) -> String {
+    let arrow = match row.direction {
+        Direction::Up => "↑",
+        Direction::Down => "↓",
+        Direction::None => return hrid.to_string(),
+    };
+    format!("{} {hrid}", arrow.repeat(row.depth.max(1)))
 }
 
 /// Terminal display width of a value, ignoring ANSI escape sequences.
@@ -380,171 +337,6 @@ fn strip_ansi(text: &str) -> String {
     result
 }
 
-fn render_json(
-    rows: Vec<Row>,
-    entries: &[Entry],
-    columns: &[ListColumn],
-    digits: usize,
-) -> anyhow::Result<()> {
-    let selected_columns = if columns.is_empty() {
-        vec![
-            ListColumn::Hrid,
-            ListColumn::Title,
-            ListColumn::Kind,
-            ListColumn::Namespace,
-            ListColumn::Parents,
-            ListColumn::Children,
-            ListColumn::Tags,
-            ListColumn::Path,
-            ListColumn::Created,
-        ]
-    } else {
-        columns.to_vec()
-    };
-
-    let mut rows_out = Vec::new();
-    for row in rows {
-        let entry = &entries[row.index];
-        rows_out.push(build_serializable_row(entry, &selected_columns, digits));
-    }
-
-    serde_json::to_writer_pretty(std::io::stdout(), &rows_out)
-        .context("failed to render json output")?;
-    println!();
-    Ok(())
-}
-
-fn render_csv(
-    rows: Vec<Row>,
-    entries: &[Entry],
-    columns: &[ListColumn],
-    quiet: bool,
-    digits: usize,
-) {
-    let selected_columns = if columns.is_empty() {
-        vec![
-            ListColumn::Hrid,
-            ListColumn::Title,
-            ListColumn::Kind,
-            ListColumn::Parents,
-            ListColumn::Children,
-            ListColumn::Tags,
-            ListColumn::Path,
-        ]
-    } else {
-        columns.to_vec()
-    };
-
-    if !quiet {
-        let header_line = selected_columns
-            .iter()
-            .map(|column| csv_escape(column.header()))
-            .collect::<Vec<_>>()
-            .join(",");
-        println!("{header_line}");
-    }
-
-    for row in rows {
-        let entry = &entries[row.index];
-        let mut values = Vec::new();
-
-        for column in &selected_columns {
-            let value = csv_escape(&column.value(entry, digits));
-            values.push(value);
-        }
-
-        println!("{}", values.join(","));
-    }
-}
-
-fn prefix_value(mut value: String, direction: Direction, depth: usize) -> String {
-    if direction == Direction::None {
-        return value;
-    }
-
-    let arrows = match direction {
-        Direction::Up => "↑",
-        Direction::Down => "↓",
-        Direction::None => "",
-    };
-
-    let repeat = depth.max(1);
-    let prefix = arrows.repeat(repeat);
-    value.insert_str(0, &format!("{prefix} "));
-    value
-}
-
-fn build_serializable_row<'a>(
-    entry: &'a Entry,
-    columns: &[ListColumn],
-    digits: usize,
-) -> SerializableRow<'a> {
-    let mut row = SerializableRow {
-        hrid: entry.hrid.display(digits).to_string(),
-        title: None,
-        kind: None,
-        namespace: None,
-        parents: None,
-        children: None,
-        tags: None,
-        path: None,
-        created: None,
-    };
-
-    for column in columns {
-        match column {
-            ListColumn::Hrid => {}
-            ListColumn::Title => {
-                row.title = entry.title.as_deref();
-            }
-            ListColumn::Kind => {
-                row.kind = Some(entry.hrid.kind());
-            }
-            ListColumn::Namespace => {
-                let namespace = entry.hrid.namespace().join("-");
-                if !namespace.is_empty() {
-                    row.namespace = Some(namespace);
-                }
-            }
-            ListColumn::Parents => {
-                if !entry.parents.is_empty() {
-                    let parents = entry
-                        .parents
-                        .iter()
-                        .map(|link| link.hrid.display(digits).to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    row.parents = Some(parents);
-                }
-            }
-            ListColumn::Children => {
-                if !entry.children.is_empty() {
-                    let children = entry
-                        .children
-                        .iter()
-                        .map(|link| link.hrid.display(digits).to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    row.children = Some(children);
-                }
-            }
-            ListColumn::Tags => {
-                if !entry.tags.is_empty() {
-                    row.tags = Some(entry.tags.join(", "));
-                }
-            }
-            ListColumn::Path => {
-                row.path = Some(entry.path.display().to_string());
-            }
-            ListColumn::Created => {
-                row.created = Some(entry.created.to_rfc3339());
-            }
-        }
-    }
-
-    row
-}
-
 fn csv_escape(value: &str) -> String {
     if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
         let escaped = value.replace('"', "\"\"");
@@ -557,90 +349,130 @@ fn csv_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::fixtures::{empty_filters, row, SampleEntries},
+        super::{
+            fixtures::{entries, no_filters, CHILD, LEAF, ROOT},
+            row::{produce_base_rows, produce_direction_rows, produce_tree_rows},
+        },
         *,
     };
 
+    fn render(rows: &[Row], configure: impl FnOnce(&mut Renderer)) -> String {
+        let entries = entries();
+        let mut renderer = Renderer {
+            entries: &entries,
+            columns: &[],
+            output: OutputFormat::Table,
+            tree: false,
+            quiet: false,
+            ascii: false,
+            highlight: None,
+            digits: 3,
+        };
+        configure(&mut renderer);
+        let mut out = Vec::new();
+        renderer.render(rows, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    fn base_rows(targets: &[usize]) -> Vec<Row> {
+        produce_base_rows(&entries(), &no_filters(), targets)
+    }
+
     #[test]
-    fn render_rows_supports_all_formats() {
-        let fixtures = SampleEntries::new();
-        let entries = fixtures.entries();
-        let rows = vec![
-            row(fixtures.root_index(), Direction::None, 0),
-            row(fixtures.child_index(), Direction::Down, 1),
-        ];
+    fn table_aligns_columns_and_marks_direction() {
+        let rows = produce_direction_rows(&entries(), &no_filters(), &[LEAF], Direction::Up, 9);
+        let output = render(&rows, |r| {
+            r.columns = &[ListColumn::Hrid, ListColumn::Title, ListColumn::Tags];
+        });
+        assert_eq!(
+            output,
+            [
+                "HRID        Title  Tags  \n",
+                "----------  -----  ----  \n",
+                "↑ SYS-002   Child        \n",
+                "↑↑ SYS-001  Root   core  \n",
+            ]
+            .concat()
+        );
+    }
 
-        let empty_filters = empty_filters();
+    #[test]
+    fn quiet_table_prints_only_hrids_by_default() {
+        let output = render(&base_rows(&[ROOT, LEAF]), |r| r.quiet = true);
+        assert_eq!(output, "SYS-001\nSYSTEM-AUTH-USR-007\n");
+    }
 
-        render_rows(
-            rows.clone(),
-            entries,
-            &[ListColumn::Hrid, ListColumn::Title, ListColumn::Tags],
-            OutputFormat::Table,
-            false,
-            false,
-            false,
-            &empty_filters,
-            3,
-        )
-        .unwrap();
+    #[test]
+    fn json_omits_fields_without_a_value() {
+        let output = render(&base_rows(&[ROOT, LEAF]), |r| r.output = OutputFormat::Json);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&output).unwrap(),
+            serde_json::json!([
+                {
+                    "hrid": "SYS-001",
+                    "title": "Root",
+                    "kind": "SYS",
+                    "children": "SYS-002, SYS-003",
+                    "tags": "core",
+                    "path": "SYS-001.md",
+                    "created": "2024-01-04T00:00:00+00:00",
+                },
+                {
+                    "hrid": "SYSTEM-AUTH-USR-007",
+                    "title": "Login",
+                    "kind": "USR",
+                    "namespace": "SYSTEM-AUTH",
+                    "parents": "SYS-002",
+                    "tags": "Security, UI",
+                    "path": "system/auth/USR-007.md",
+                    "created": "2024-01-01T00:00:00+00:00",
+                },
+            ])
+        );
+    }
 
-        render_rows(
-            rows.clone(),
-            entries,
-            &[ListColumn::Hrid],
-            OutputFormat::Table,
-            true,
-            false,
-            false,
-            &empty_filters,
-            3,
-        )
-        .unwrap();
+    #[test]
+    fn json_always_includes_the_hrid() {
+        let output = render(&base_rows(&[CHILD]), |r| {
+            r.output = OutputFormat::Json;
+            r.columns = &[ListColumn::Title];
+        });
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&output).unwrap(),
+            serde_json::json!([{ "hrid": "SYS-002", "title": "Child" }])
+        );
+    }
 
-        render_rows(
-            rows.clone(),
-            entries,
-            &[
-                ListColumn::Hrid,
-                ListColumn::Title,
-                ListColumn::Path,
-                ListColumn::Created,
-            ],
-            OutputFormat::Json,
-            false,
-            false,
-            false,
-            &empty_filters,
-            3,
-        )
-        .unwrap();
+    #[test]
+    fn csv_quotes_values_and_omits_the_header_when_quiet() {
+        let rows = base_rows(&[LEAF]);
+        let render_csv = |quiet| {
+            render(&rows, |r| {
+                r.output = OutputFormat::Csv;
+                r.columns = &[ListColumn::Title, ListColumn::Tags];
+                r.quiet = quiet;
+            })
+        };
+        assert_eq!(render_csv(false), "Title,Tags\nLogin,\"Security, UI\"\n");
+        assert_eq!(render_csv(true), "Login,\"Security, UI\"\n");
+    }
 
-        render_rows(
-            rows.clone(),
-            entries,
-            &[ListColumn::Hrid, ListColumn::Title, ListColumn::Tags],
-            OutputFormat::Csv,
-            false,
-            false,
-            false,
-            &empty_filters,
-            3,
-        )
-        .unwrap();
-
-        render_rows(
-            rows,
-            entries,
-            &[ListColumn::Hrid],
-            OutputFormat::Table,
-            false,
-            true,
-            false,
-            &empty_filters,
-            3,
-        )
-        .unwrap();
+    #[test]
+    fn tree_lines_join_siblings() {
+        let rows = produce_tree_rows(&entries(), &no_filters(), &[], usize::MAX);
+        assert_eq!(
+            render(&rows, |r| r.tree = true),
+            "SYS-001 Root\n├─ ↓ SYS-002 Child\n│  └─ ↓ SYSTEM-AUTH-USR-007 Login\n└─ ↓ SYS-003 \
+             Sibling\n"
+        );
+        assert_eq!(
+            render(&rows, |r| {
+                r.tree = true;
+                r.ascii = true;
+            }),
+            "SYS-001 Root\n|- ↓ SYS-002 Child\n|  `- ↓ SYSTEM-AUTH-USR-007 Login\n`- ↓ SYS-003 \
+             Sibling\n"
+        );
     }
 
     #[test]
@@ -649,60 +481,13 @@ mod tests {
         assert_eq!(display_width("\x1b[4mabc\x1b[24m"), 3);
         // The relationship markers are multi-byte but single-column.
         assert_eq!(display_width("\u{2191} SYS-001"), 9);
-        assert_eq!("\u{2191} SYS-001".len(), 11);
     }
 
     #[test]
-    fn prefix_value_adds_direction_markers() {
-        assert_eq!(
-            prefix_value("value".to_string(), Direction::None, 0),
-            "value"
-        );
-        assert_eq!(
-            prefix_value("value".to_string(), Direction::Up, 1),
-            "↑ value"
-        );
-        assert_eq!(
-            prefix_value("value".to_string(), Direction::Down, 3),
-            "↓↓↓ value"
-        );
-    }
-
-    #[test]
-    fn build_serializable_row_populates_fields() {
-        let fixtures = SampleEntries::new();
-        let entry = fixtures.entry(fixtures.leaf_index());
-        let row = build_serializable_row(
-            entry,
-            &[
-                ListColumn::Hrid,
-                ListColumn::Title,
-                ListColumn::Kind,
-                ListColumn::Namespace,
-                ListColumn::Parents,
-                ListColumn::Children,
-                ListColumn::Tags,
-                ListColumn::Path,
-                ListColumn::Created,
-            ],
-            3,
-        );
-
-        assert_eq!(row.hrid, entry.hrid.display(3).to_string());
-        assert_eq!(row.title, entry.title.as_deref());
-        assert_eq!(row.kind, Some(entry.hrid.kind()));
-        assert_eq!(row.namespace.as_deref(), Some("SYSTEM-AUTH"));
-        assert!(row.parents.as_ref().unwrap().contains("SYS-002"));
-        assert!(row.children.is_none());
-        assert!(row.tags.as_ref().unwrap().contains("Security"));
-        assert_eq!(row.path.as_deref(), Some("system/auth/USR-007.md"));
-        assert!(row.created.is_some());
-    }
-
-    #[test]
-    fn csv_escape_quotes_and_commas() {
+    fn csv_escape_quotes_special_characters() {
         assert_eq!(csv_escape("simple"), "simple");
         assert_eq!(csv_escape("needs,comma"), "\"needs,comma\"");
         assert_eq!(csv_escape("quote\"here"), "\"quote\"\"here\"");
+        assert_eq!(csv_escape("two\nlines"), "\"two\nlines\"");
     }
 }
