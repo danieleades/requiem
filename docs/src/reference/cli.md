@@ -141,7 +141,7 @@ Displays a requirement's metadata, parents and children. `--with-content` adds t
 req init [--kinds <KIND>...]
 ```
 
-Creates `.req/config.toml` and `.req/templates/`. Adding kinds here is optional; you can also manage them later via `req kind`.
+Creates `.req/config.toml` and `.req/templates/`. `--kinds` adds an empty template for each kind, but does not register them; use [`req kind add`](#kind) for that.
 
 ### kind
 
