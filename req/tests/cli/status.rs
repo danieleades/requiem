@@ -42,7 +42,7 @@ fn issues_are_reported_and_exit_with_code_two() {
     write(&tmp, "SYS-001.md", &child);
     let table = req(tmp.path(), &["status"]);
     assert_code(&table, 2);
-    for hint in ["req review", "req diagnose paths"] {
+    for hint in ["req review", "req validate --check paths"] {
         assert!(stdout(&table).contains(hint), "{}", stdout(&table));
     }
 

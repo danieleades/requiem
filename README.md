@@ -109,7 +109,6 @@ req review --accept --all --yes
 # Keep metadata tidy
 req sync                 # update stored parent HRIDs
 req sync --what paths    # move files to canonical locations
-req diagnose paths       # print detailed path drift issues
 req validate             # checks file structure, paths, links and suspect links
 ```
 

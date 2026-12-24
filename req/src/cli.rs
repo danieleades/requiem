@@ -10,7 +10,6 @@ pub mod complete;
 mod config;
 mod create;
 mod delete;
-mod diagnose;
 mod export;
 mod init;
 mod kind;
@@ -140,9 +139,6 @@ pub enum Command {
     /// Move a requirement to a new file path
     Move(r#move::Command),
 
-    /// Diagnose path-related issues
-    Diagnose(diagnose::Command),
-
     /// Export documentation artifacts generated from the requirements graph
     #[command(subcommand)]
     Export(export::Command),
@@ -175,7 +171,6 @@ impl Command {
             Self::Kind(command) => command.run(&root)?,
             Self::Rename(command) => command.run(root)?,
             Self::Move(command) => command.run(&root)?,
-            Self::Diagnose(command) => command.run(&root)?,
             Self::Export(command) => command.run(root)?,
             Self::Complete(command) => command.run()?,
         }

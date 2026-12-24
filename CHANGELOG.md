@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - The `Δ` column of `req status`, and `delta` in its JSON output, which were always `0`
+- `req diagnose paths`: use `req validate --check paths`, which exits `2` instead of `1` when files are misplaced
 
 ## [0.1.1](https://github.com/danieleades/requiem/compare/v0.1.0...v0.1.1) - 2025-11-14
 
