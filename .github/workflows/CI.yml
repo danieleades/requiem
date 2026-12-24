@@ -46,7 +46,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_NIGHTLY_VERSION }}
           components: clippy
-      - uses: actions-rs-plus/clippy-check@v2.7.0
+      - uses: actions-rs-plus/clippy-check@v2.8.1
         with:
           args: --all-features --all-targets
 
