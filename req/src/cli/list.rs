@@ -171,10 +171,6 @@ impl List {
         let filters = Filters::new(self)?;
 
         let mut rows = self.produce_rows(&entries, &filters, digits)?;
-        if rows.is_empty() && filters.any() {
-            writeln!(out, "No requirements matched the filters provided.")?;
-            return Ok(());
-        }
         if self.view != View::Tree {
             apply_sort(&mut rows, &entries, self.sort, digits);
         }
@@ -184,6 +180,7 @@ impl List {
             Some(0) => None, // Unlimited
             limit => limit,
         };
+        let no_matches = rows.is_empty() && filters.any();
         let truncated = truncation_count(rows.len(), self.offset, limit);
         let rows = apply_offset_limit(rows, self.offset, limit);
 
@@ -201,6 +198,10 @@ impl List {
                 filters.describe()
             );
             writeln!(out, "{}", header.dim())?;
+            if no_matches {
+                writeln!(out, "No requirements matched the filters provided.")?;
+                return Ok(());
+            }
         }
 
         Renderer {
@@ -466,7 +467,13 @@ mod tests {
     fn no_matches_and_unknown_targets_are_reported() {
         assert_eq!(
             list(&["--kind", "TST"]).unwrap(),
-            "No requirements matched the filters provided.\n"
+            "Listing requirements (view: summary, filters: kind: tst, limit: 200)\nNo \
+             requirements matched the filters provided.\n"
+        );
+        assert_eq!(list(&["--kind", "TST", "--quiet"]).unwrap(), "");
+        assert_eq!(
+            list(&["--kind", "TST", "--output", "json"]).unwrap(),
+            "[]\n"
         );
         let error = list(&["SYS-009"]).unwrap_err();
         assert_eq!(error.to_string(), "requirement SYS-009 not found");

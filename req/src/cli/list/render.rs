@@ -100,10 +100,8 @@ pub(super) struct Renderer<'a> {
 
 impl Renderer<'_> {
     pub(super) fn render(&self, rows: &[Row], out: &mut impl Write) -> io::Result<()> {
-        if self.tree {
-            return self.render_tree(rows, out);
-        }
         match self.output {
+            OutputFormat::Table if self.tree => self.render_tree(rows, out),
             OutputFormat::Table if self.quiet => self.render_quiet(rows, out),
             OutputFormat::Table => self.render_table(rows, out),
             OutputFormat::Json => self.render_json(rows, out),

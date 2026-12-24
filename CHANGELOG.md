@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON, CSV and `--quiet` output of `req status`, `req list` and `req review` no longer contains messages when there are no results
+- `req list --view tree` respects `--output json` and `--output csv`
+- `req review --stats --format json` prints only JSON
 - Rewriting a file keeps frontmatter fields that Requiem doesn't recognise, instead of deleting them; a duplicated field is now an error
 - An indented `---` inside a multi-line frontmatter value no longer ends the frontmatter
 - `req delete --cascade` deletes requirements that have children, instead of failing

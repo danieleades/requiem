@@ -9,11 +9,8 @@ use super::{assert_code, req, req_ok, stderr, stdout};
 /// The remaining suspect links as sorted `CHILD PARENT` lines.
 fn suspects(root: &Path) -> Vec<String> {
     let output = req(root, &["review", "--quiet"]);
-    if output.status.code() == Some(0) {
-        return Vec::new();
-    }
-    assert_code(&output, 2);
     let mut lines: Vec<_> = stdout(&output).lines().map(ToOwned::to_owned).collect();
+    assert_code(&output, if lines.is_empty() { 0 } else { 2 });
     lines.sort();
     lines
 }
