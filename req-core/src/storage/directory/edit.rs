@@ -825,7 +825,6 @@ fn load_template(root: &Path, hrid: &Hrid) -> String {
 #[cfg(test)]
 mod tests {
     use super::{super::setup_temp_directory, *};
-    use crate::storage::directory::load::load_config;
 
     #[test]
     fn can_add_requirement() {
@@ -836,9 +835,8 @@ mod tests {
 
         assert_eq!(r1.hrid().display(3).to_string(), "REQ-001");
 
-        let loaded = Requirement::load(&dir.root, r1.hrid(), &dir.config)
-            .expect("should load saved requirement");
-        assert_eq!(loaded.uuid(), r1.uuid());
+        let loaded = Directory::new(dir.root.clone()).unwrap();
+        assert_eq!(*loaded.find_by_hrid(r1.hrid()).unwrap().uuid, r1.uuid());
     }
 
     #[test]
@@ -866,11 +864,8 @@ mod tests {
             .unwrap();
         reloaded.flush().unwrap();
 
-        let config = load_config(&dir.root).unwrap();
-        let updated =
-            Requirement::load(&dir.root, child.hrid(), &config).expect("should load child");
-
-        let parents: Vec<_> = updated.parents().collect();
+        let updated = Directory::new(dir.root.clone()).unwrap();
+        let parents = updated.find_by_hrid(child.hrid()).unwrap().parents;
         assert_eq!(parents.len(), 1);
         assert_eq!(parents[0].0, parent.uuid());
         assert_eq!(&parents[0].1.hrid, parent.hrid());
@@ -979,8 +974,8 @@ mod tests {
         assert!(changed);
         dir.flush().unwrap();
 
-        let config = load_config(&dir.root).unwrap();
-        let updated = Requirement::load(&dir.root, req.hrid(), &config).unwrap();
+        let reloaded = Directory::new(dir.root.clone()).unwrap();
+        let updated = reloaded.requirement_by_hrid(req.hrid()).unwrap();
         assert_eq!(updated.title(), "New title");
         assert_eq!(updated.body(), "New body");
         assert_eq!(updated.tags(), &BTreeSet::from(["tag1".to_string()]));
@@ -1002,8 +997,8 @@ mod tests {
         assert!(changed);
         dir.flush().unwrap();
 
-        let config = load_config(&dir.root).unwrap();
-        let updated = Requirement::load(&dir.root, req.hrid(), &config).unwrap();
+        let reloaded = Directory::new(dir.root.clone()).unwrap();
+        let updated = reloaded.requirement_by_hrid(req.hrid()).unwrap();
         assert_eq!(updated.title(), "Renamed");
         assert_eq!(updated.body(), "Body");
     }

@@ -228,38 +228,4 @@ impl Tree {
             })
         }
     }
-
-    /// Update all suspect fingerprints in the tree.
-    ///
-    /// Skips links where the parent is missing (logs a warning instead of
-    /// failing).
-    pub fn accept_all_suspect_links(&mut self) -> Vec<(Uuid, Uuid)> {
-        let suspect = self.suspect_links();
-        let mut updated = Vec::new();
-
-        for link in suspect {
-            match self.accept_suspect_link(link.child_uuid, link.parent_uuid) {
-                Ok(true) => {
-                    updated.push((link.child_uuid, link.parent_uuid));
-                }
-                Ok(false) => {
-                    // Already up to date, skip
-                }
-                Err(AcceptLinkError::ParentNotFound(parent_uuid)) => {
-                    // Parent missing - log but don't fail the entire operation
-                    tracing::warn!(
-                        "Cannot accept suspect link: parent {parent_uuid} not found (child: {})",
-                        link.child_uuid
-                    );
-                }
-                Err(e) => {
-                    // Other errors are unexpected but also shouldn't stop the
-                    // batch
-                    tracing::error!("Failed to accept suspect link: {e}");
-                }
-            }
-        }
-
-        updated
-    }
 }

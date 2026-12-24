@@ -339,71 +339,36 @@ impl Directory {
 
         Ok(AcceptResult::Updated)
     }
-
-    /// Accept all suspect links by updating all fingerprints.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any requirement file cannot be saved.
-    /// This method does not fail fast - it will attempt to save all
-    /// requirements before returning the error.
-    pub fn accept_all_suspect_links(&mut self) -> Vec<(Hrid, Hrid)> {
-        let updated = self.tree.accept_all_suspect_links();
-
-        let mut collected = Vec::new();
-        for &(child_uuid, parent_uuid) in &updated {
-            if let (Some(child), Some(parent)) = (
-                self.tree.requirement(child_uuid),
-                self.tree.requirement(parent_uuid),
-            ) {
-                collected.push((child_uuid, child.hrid.clone(), parent.hrid.clone()));
-            }
-        }
-
-        for (child_uuid, _, _) in &collected {
-            self.mark_dirty(*child_uuid);
-        }
-
-        collected
-            .into_iter()
-            .map(|(_, child_hrid, parent_hrid)| (child_hrid, parent_hrid))
-            .collect()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{super::setup_temp_directory, *};
-    use crate::{Requirement, domain::requirement::Parent};
 
     #[test]
     fn update_hrids_corrects_outdated_parent_hrids() {
         let (_tmp, mut dir) = setup_temp_directory();
         let parent = dir.add_requirement("P", String::new()).unwrap();
-        let mut child = dir.add_requirement("C", String::new()).unwrap();
-
+        let child = dir.add_requirement("C", String::new()).unwrap();
+        dir.link_requirement(child.hrid(), parent.hrid()).unwrap();
         dir.flush().expect("flush should succeed");
 
-        // Manually corrupt HRID in child's parent info
-        child.add_parent(
-            parent.uuid(),
-            Parent {
-                hrid: Hrid::try_from("WRONG-999").unwrap(),
-                fingerprint: parent.fingerprint(),
-            },
-        );
-        child.save(&dir.root, &dir.config).unwrap();
+        // Corrupt the parent HRID in the child's file
+        let path = dir.path_for(child.hrid()).unwrap();
+        let content = std::fs::read_to_string(path).unwrap();
+        assert!(content.contains("hrid: P-001"));
+        std::fs::write(path, content.replace("P-001", "WRONG-999")).unwrap();
 
         let mut loaded_dir = Directory::new(dir.root.clone()).unwrap();
         loaded_dir.update_hrids();
         loaded_dir.flush().unwrap();
 
-        let updated = Requirement::load(&loaded_dir.root, child.hrid(), &loaded_dir.config)
-            .expect("should load updated child");
-        let (_, parent_ref) = updated.parents().next().unwrap();
+        let updated = Directory::new(dir.root.clone()).unwrap();
+        let (_, parent_ref) = &updated.find_by_hrid(child.hrid()).unwrap().parents[0];
 
         assert_eq!(&parent_ref.hrid, parent.hrid());
     }
+
     #[test]
     fn sync_paths_reports_failed_move() {
         use std::error::Error as _;

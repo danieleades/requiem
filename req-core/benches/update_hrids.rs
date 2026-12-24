@@ -6,7 +6,7 @@
 use std::{num::NonZeroUsize, path::PathBuf};
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use requiem_core::{Directory, Hrid, Requirement, domain::hrid::KindString};
+use requiem_core::{Directory, Hrid, domain::hrid::KindString};
 use tempfile::TempDir;
 
 /// Generates a large number of interlinked documents
@@ -20,16 +20,13 @@ fn preseed_directory(path: PathBuf) {
         let id = NonZeroUsize::new(i).unwrap();
         let sys_hrid = Hrid::new(sys_kind.clone(), id);
         let usr_hrid = Hrid::new(usr_kind.clone(), id);
-        let requirement_hrid = {
-            let requirement = directory.link_requirement(&sys_hrid, &usr_hrid).unwrap();
-            requirement.hrid.clone()
-        };
+        directory.link_requirement(&sys_hrid, &usr_hrid).unwrap();
         directory.flush().unwrap();
 
-        let mut on_disk =
-            Requirement::load(directory.root(), &requirement_hrid, directory.config()).unwrap();
-        on_disk.parents_mut().next().unwrap().1.hrid = Hrid::try_from("WRONG-001").unwrap();
-        on_disk.save(directory.root(), directory.config()).unwrap();
+        let path = directory.path_for(&sys_hrid).unwrap();
+        let content = std::fs::read_to_string(path).unwrap();
+        let usr_hrid = usr_hrid.display(3).to_string();
+        std::fs::write(path, content.replace(&usr_hrid, "WRONG-001")).unwrap();
     }
 }
 

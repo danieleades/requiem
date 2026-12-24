@@ -18,7 +18,6 @@ path = "src/lib.rs"
 borsh = { version = "1.6.0", features = ["derive"] }
 chrono.workspace = true
 petgraph = "0.8"
-non-empty-string = "0.2.6"
 nonempty.workspace = true
 rayon = "1.10.0"
 serde.workspace = true
