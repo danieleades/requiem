@@ -27,8 +27,6 @@ The server listens on stdin/stdout for JSON-RPC messages (MCP protocol).
 - **`delete_requirement`**: Delete a requirement, with `refuse`/`orphan`/`cascade` handling for children and a dry-run preview
 - **`review_requirement`**: Mark a suspect parent-child link as reviewed
 
-Planned but not yet available: cross-kind text search.
-
 ## Changes on disk
 
 Every tool call reloads the requirements and `.req/config.toml` first, so edits made by your editor, git, or the `req` CLI are picked up without restarting the server.

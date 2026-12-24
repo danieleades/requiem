@@ -1,51 +1,20 @@
-# req - Plain-text Requirements Management
+# req
 
-A command-line tool for managing requirements as markdown documents stored in a directory structure.
-
-## Features
-
-- 📝 **Plain-text**: Requirements are markdown files with YAML frontmatter
-- 🔗 **Relationships**: Parent-child links form a directed acyclic graph
-- 🔍 **Discovery**: List, search, filter by kind, namespace, tags
-- 📊 **Validation**: Detect cycles, orphans, invalid links
-- 🔄 **Synchronization**: Track changes with fingerprint-based suspect links
-- ⚡ **Fast**: Parallel loading with rayon
-
-## Installation
+The command-line tool for [Requiem](https://github.com/danieleades/requiem), a plain-text requirements manager. Requirements are markdown files with YAML frontmatter, linked to their parents.
 
 ```bash
 cargo install requirements-manager
 ```
 
-## Quick Start
-
 ```bash
-# Initialize a new requirements repository
 req init
-
-# Create a user requirement
-req create USR
-
-# List all requirements
-req list
-
-# Show a specific requirement
-req show USR-001
-
-# Link child to parent
-req link SYS-001 USR-001
-
-# Check repository health
+req create USR --title "User Login"
+req create SYS --parent USR-001 --title "Authentication Service"
+req list --view tree
 req validate
 ```
 
-## Shell Completions
-
-`req complete <SHELL>` prints a completion script for bash, elvish, fish, PowerShell or zsh. See the [installation guide](https://github.com/danieleades/requiem/blob/main/docs/src/getting-started/installation.md#shell-completions) for how to install it.
-
-## Documentation
-
-See the main repository for full documentation.
+See the [documentation](https://danieleades.github.io/requiem/) for a guide, or run `req --help`.
 
 ## License
 

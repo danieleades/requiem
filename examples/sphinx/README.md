@@ -1,12 +1,12 @@
 # Sphinx
 
-Requiem can be used alongside Sphinx. The only requirement is that files which are not requirements do not use filenames which have the same syntax as a Requiem human readable ID (HRID).
+Requiem can be used alongside Sphinx. This example keeps its requirements in their own directory, `requirements/`.
 
 ## Building the Example
 
-requires the [UV package manager](https://docs.astral.sh/uv/getting-started/installation/).
+Requires the [UV package manager](https://docs.astral.sh/uv/getting-started/installation/).
 
-then build the book
+To build the book:
 
 ```sh
 uv run make html
