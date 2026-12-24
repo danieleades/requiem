@@ -195,6 +195,7 @@ impl Tree {
                 hrid: hrid.clone(),
                 created: data.created,
                 parents,
+                extra_fields: data.extra_fields.clone(),
             },
         })
     }
@@ -247,6 +248,7 @@ impl Tree {
             tags: &data.tags,
             parents,
             children,
+            extra_fields: &data.extra_fields,
         })
     }
 
@@ -300,6 +302,7 @@ impl Tree {
                 tags: &data.tags,
                 parents: self.parent_links(*uuid),
                 children: self.child_uuids(*uuid),
+                extra_fields: &data.extra_fields,
             })
         })
     }

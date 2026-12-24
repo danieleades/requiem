@@ -12,6 +12,7 @@ use tempfile::TempDir;
 mod complete;
 mod config;
 mod delete;
+mod frontmatter;
 mod kind;
 mod review;
 mod show;

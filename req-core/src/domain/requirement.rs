@@ -129,6 +129,8 @@ pub struct Metadata {
     pub created: DateTime<Utc>,
     /// Parent requirements keyed by UUID.
     pub parents: HashMap<Uuid, Parent>,
+    /// YAML text of the frontmatter fields that Requiem doesn't recognise.
+    pub(crate) extra_fields: String,
 }
 
 /// Parent requirement metadata stored alongside a requirement.
@@ -162,6 +164,7 @@ impl Requirement {
             hrid,
             created: Utc::now(),
             parents: HashMap::new(),
+            extra_fields: String::new(),
         };
 
         Self { content, metadata }
