@@ -107,8 +107,10 @@ impl Command {
         if self.orphan {
             directory.delete_and_orphan(&hrid)?;
         } else if self.cascade {
+            // Unlinking the children first allows deleting in any order.
+            // Children that are kept have another parent.
             for delete_hrid in &to_delete {
-                directory.delete_requirement(delete_hrid)?;
+                directory.delete_and_orphan(delete_hrid)?;
             }
         } else {
             directory.delete_requirement(&hrid)?;
