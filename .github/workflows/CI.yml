@@ -95,12 +95,12 @@ jobs:
       - name: Install mdBook
         uses: taiki-e/install-action@v2
         with:
-          tool: mdbook@0.4.51
+          tool: mdbook@0.5.4
 
       - name: Install mdbook-yml-header
         uses: taiki-e/install-action@v2
         with:
-          tool: mdbook-yml-header@0.1.4
+          tool: mdbook-yml-header@0.1.5
 
       - name: Build mdBook example
         run: mdbook build
