@@ -155,7 +155,7 @@ Registers allowed kinds and optional descriptions in `.req/config.toml`.
 ### rename / move / delete
 
 - `req rename <HRID> <NEW_HRID>` — rename HRID and heading
-- `req move <HRID> <PATH>` — move file to a new path
+- `req move <HRID> <PATH>` — move file to a new path, relative to the root; the path must be a `.md` file inside the root, outside `.req`, and give an HRID of an allowed kind
 - `req delete <HRID> [--cascade|--orphan] [--dry-run] [--yes]` — delete with safety flags
 
 ### diagnose
