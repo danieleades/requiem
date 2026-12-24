@@ -313,7 +313,7 @@ pub(super) fn load_config(root: &Path) -> Result<Config, DirectoryLoadError> {
 /// arrived at via different routes (e.g. `root/../SUMMARY.md` vs
 /// `SUMMARY.md`) compare equal. Purely lexical: symlinks are not resolved and
 /// the path need not exist.
-fn lexical_absolute(path: &Path) -> PathBuf {
+pub(super) fn lexical_absolute(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut resolved = PathBuf::new();
     for component in absolute.components() {
@@ -346,7 +346,7 @@ fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadE
         if entry.path().components().any(|c| c.as_os_str() == ".req") {
             continue;
         }
-        if entry.path().extension() == Some(OsStr::new("md")) {
+        if !entry.file_type().is_dir() && entry.path().extension() == Some(OsStr::new("md")) {
             paths.push(entry.into_path());
         }
     }

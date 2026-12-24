@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An indented `---` inside a multi-line frontmatter value no longer ends the frontmatter
 - `req delete --cascade` deletes requirements that have children, instead of failing
 - `req sync`, `req move` and `req rename` refuse to overwrite an existing file, instead of silently replacing it ([#211](https://github.com/danieleades/requiem/issues/211))
+- `req move` refuses paths that requirements are not loaded from (outside the root, not a `.md` file, or in `.req`) and kinds that are not allowed, instead of losing the requirement or breaking the store
+- `req move` accepts an absolute path inside the root when the root is relative
+- Directories with names ending in `.md` no longer make every command fail
 - `req create` skips IDs whose file already exists but could not be loaded, instead of overwriting the file ([#212](https://github.com/danieleades/requiem/issues/212))
 - `req list` prints requirements and links in the same order every time
 - `req list --view tree` draws its connecting lines next to the right requirements

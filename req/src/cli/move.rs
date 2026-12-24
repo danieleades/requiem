@@ -44,9 +44,8 @@ impl Command {
             root.join(&self.new_path)
         };
 
-        // Extract HRID from new path to see if it will change
-        let new_hrid = requiem_core::hrid_from_path(&new_path, root, directory.config())
-            .map_err(|e| anyhow::anyhow!("Failed to parse HRID from path: {e}"))?;
+        // Refuse invalid moves before asking for confirmation
+        let (new_path, new_hrid) = directory.check_move_requirement(&self.hrid, new_path)?;
 
         // Check if children exist
         let children = directory.children_of(&self.hrid);

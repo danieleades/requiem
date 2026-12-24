@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::Directory;
+use super::{Directory, load::lexical_absolute};
 use crate::{
     Requirement,
     domain::{
@@ -128,6 +128,43 @@ pub enum MoveRequirementError {
         /// Why no HRID could be derived, as reported by
         /// [`hrid_from_path`](crate::hrid_from_path).
         reason: String,
+    },
+
+    /// The new path is outside the requirements root.
+    #[error("Cannot move to {}: not under root {}", .path.display(), .root.display())]
+    OutsideRoot {
+        /// The path that was rejected.
+        path: PathBuf,
+        /// The requirements root.
+        root: PathBuf,
+    },
+
+    /// The new path does not have the `.md` extension.
+    #[error("Cannot move to {}: not a .md file", .path.display())]
+    NotMarkdown {
+        /// The path that was rejected.
+        path: PathBuf,
+    },
+
+    /// The new path is in a directory that requirements are not loaded from.
+    #[error(
+        "Cannot move to {}: requirements cannot be stored in {}",
+        .path.display(),
+        .directory.display()
+    )]
+    UnloadedDirectory {
+        /// The path that was rejected.
+        path: PathBuf,
+        /// The directory that requirements are not loaded from.
+        directory: PathBuf,
+    },
+
+    /// The kind of the HRID derived from the new path is not in the allowed
+    /// kinds list.
+    #[error("Kind '{kind}' is not allowed by configuration")]
+    DisallowedKind {
+        /// The kind that was rejected.
+        kind: String,
     },
 
     /// The HRID derived from the new path could not be applied in the tree.
@@ -566,6 +603,83 @@ impl Directory {
         Ok(children_hrids)
     }
 
+    /// Checks that a requirement can be moved to a new file path, without
+    /// changing anything.
+    ///
+    /// Returns the normalised path and the HRID the requirement would have.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error in the same cases as [`Self::move_requirement`].
+    pub fn check_move_requirement(
+        &self,
+        hrid: &Hrid,
+        new_path: PathBuf,
+    ) -> Result<(PathBuf, Hrid), MoveRequirementError> {
+        use crate::storage::path_parser::hrid_from_path;
+
+        if self.tree.find_by_hrid(hrid).is_none() {
+            return Err(MoveRequirementError::NotFound {
+                hrid: hrid.clone(),
+                digits: self.config.digits(),
+            });
+        }
+
+        let path = self.loadable_path(new_path)?;
+
+        let new_hrid = hrid_from_path(&path, &self.root, &self.config).map_err(|reason| {
+            MoveRequirementError::InvalidPath {
+                path: path.clone(),
+                reason,
+            }
+        })?;
+        if !self.config.is_kind_allowed(new_hrid.kind()) {
+            return Err(MoveRequirementError::DisallowedKind {
+                kind: new_hrid.kind().to_string(),
+            });
+        }
+
+        // Checked before the file, since this error can name the requirement.
+        if &new_hrid != hrid && self.tree.find_by_hrid(&new_hrid).is_some() {
+            return Err(RenameError::HridExists(new_hrid).into());
+        }
+        if self.would_overwrite(&path, self.path_for(hrid)) {
+            return Err(MoveRequirementError::DestinationOccupied { path });
+        }
+
+        Ok((path, new_hrid))
+    }
+
+    /// Normalise a path to one below the root, checking that a requirement
+    /// stored there would be loaded.
+    fn loadable_path(&self, path: PathBuf) -> Result<PathBuf, MoveRequirementError> {
+        let absolute = lexical_absolute(&path);
+        let Ok(relative) = absolute.strip_prefix(lexical_absolute(&self.root)) else {
+            return Err(MoveRequirementError::OutsideRoot {
+                path,
+                root: self.root.clone(),
+            });
+        };
+
+        if relative
+            .extension()
+            .is_none_or(|extension| extension != "md")
+        {
+            return Err(MoveRequirementError::NotMarkdown { path });
+        }
+
+        let mut directory = self.root.clone();
+        for component in relative.parent().into_iter().flat_map(Path::components) {
+            directory.push(component);
+            // The loader skips `.req` and doesn't follow symlinks.
+            if component.as_os_str() == ".req" || directory.is_symlink() {
+                return Err(MoveRequirementError::UnloadedDirectory { path, directory });
+            }
+        }
+
+        Ok(self.root.join(relative))
+    }
+
     /// Moves a requirement to a new file path.
     ///
     /// This method:
@@ -578,7 +692,10 @@ impl Directory {
     ///
     /// Returns an error when:
     /// - The HRID doesn't exist
+    /// - The new path is somewhere requirements are not loaded from: outside
+    ///   the root, not a `.md` file, or in a directory the loader skips
     /// - The new path does not correspond to a valid HRID
+    /// - The kind of the new HRID is not allowed by configuration
     /// - The new path would create an HRID conflict
     /// - Another file is already at the new path
     pub fn move_requirement(
@@ -586,8 +703,6 @@ impl Directory {
         hrid: &Hrid,
         new_path: PathBuf,
     ) -> Result<Option<Vec<Hrid>>, MoveRequirementError> {
-        use crate::storage::path_parser::hrid_from_path;
-
         // Find the requirement
         let Some(view) = self.tree.find_by_hrid(hrid) else {
             return Err(MoveRequirementError::NotFound {
@@ -597,21 +712,7 @@ impl Directory {
         };
         let uuid = *view.uuid;
 
-        // Extract HRID from new path
-        let new_hrid = hrid_from_path(&new_path, &self.root, &self.config).map_err(|reason| {
-            MoveRequirementError::InvalidPath {
-                path: new_path.clone(),
-                reason,
-            }
-        })?;
-
-        // Conflicts between loaded requirements are left for the tree to
-        // report, since it can name the requirement.
-        if (&new_hrid == hrid || self.tree.find_by_hrid(&new_hrid).is_none())
-            && self.would_overwrite(&new_path, self.path_for(hrid))
-        {
-            return Err(MoveRequirementError::DestinationOccupied { path: new_path });
-        }
+        let (new_path, new_hrid) = self.check_move_requirement(hrid, new_path)?;
 
         // Check if HRID changed
         let children_updated = if &new_hrid == hrid {
@@ -1095,6 +1196,111 @@ mod tests {
             error,
             MoveRequirementError::Rename(RenameError::HridExists(hrid)) if &hrid == second.hrid()
         ));
+    }
+
+    /// USR-001 and its child SYS-001, saved to disk.
+    fn setup_for_move(setting: &str) -> (tempfile::TempDir, Directory) {
+        let (tmp, mut dir) = setup_directory_with_config(setting);
+        let parent = dir.add_requirement("USR", "# A".to_string()).unwrap();
+        let child = dir.add_requirement("SYS", "# B".to_string()).unwrap();
+        dir.link_requirement(child.hrid(), parent.hrid()).unwrap();
+        dir.flush().unwrap();
+        (tmp, dir)
+    }
+
+    /// Check that moving USR-001 is refused and changes nothing.
+    #[track_caller]
+    fn assert_move_refused(dir: &mut Directory, path: &Path) -> MoveRequirementError {
+        let hrid: Hrid = "USR-001".parse().unwrap();
+        let old_path = dir.path_for(&hrid).unwrap().to_path_buf();
+
+        let error = dir.move_requirement(&hrid, path.to_path_buf()).unwrap_err();
+
+        assert_eq!(dir.path_for(&hrid), Some(old_path.as_path()));
+        assert_eq!(dir.flush().unwrap(), []);
+        assert!(old_path.exists());
+        let reloaded = Directory::new(dir.root.clone()).unwrap();
+        assert_eq!(reloaded.children_of(&hrid).len(), 1);
+        error
+    }
+
+    #[test]
+    fn move_refuses_paths_that_would_not_be_loaded() {
+        for (setting, valid) in [
+            ("allowed_kinds = [\"USR\", \"SYS\"]", "USR-002"),
+            (
+                "allowed_kinds = [\"USR\", \"SYS\"]\nsubfolders_are_namespaces = true",
+                "USR/002",
+            ),
+        ] {
+            let (_tmp, mut dir) = setup_for_move(setting);
+            let root = dir.root.clone();
+
+            let error =
+                assert_move_refused(&mut dir, &root.join(valid.replace("USR", "FOO") + ".md"));
+            assert!(
+                matches!(error, MoveRequirementError::DisallowedKind { kind } if kind == "FOO")
+            );
+
+            for extension in ["", ".txt", ".MD"] {
+                let path = root.join(format!("{valid}{extension}"));
+                let error = assert_move_refused(&mut dir, &path);
+                assert!(matches!(error, MoveRequirementError::NotMarkdown { .. }));
+            }
+
+            let error = assert_move_refused(&mut dir, &root.join(format!("../{valid}.md")));
+            assert!(matches!(error, MoveRequirementError::OutsideRoot { .. }));
+
+            for folder in [".req", "a/../.req/templates"] {
+                let path = root.join(format!("{folder}/{valid}.md"));
+                let error = assert_move_refused(&mut dir, &path);
+                assert!(matches!(
+                    error,
+                    MoveRequirementError::UnloadedDirectory { .. }
+                ));
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn move_refuses_symlinked_directories() {
+        let (_tmp, mut dir) = setup_for_move("");
+        let target = tempfile::tempdir().unwrap();
+        let link = dir.root.join("link");
+        std::os::unix::fs::symlink(target.path(), &link).unwrap();
+
+        let error = assert_move_refused(&mut dir, &link.join("USR-002.md"));
+        assert!(matches!(
+            error,
+            MoveRequirementError::UnloadedDirectory { directory, .. } if directory == link
+        ));
+    }
+
+    #[test]
+    fn move_normalises_the_path() {
+        for (setting, path, normalised) in [
+            ("", "a/../b/USR-002.md", "b/USR-002.md"),
+            ("", "a.md/USR-002.md", "a.md/USR-002.md"),
+            // The current path, spelled differently.
+            ("", "a/../USR-001.md", "USR-001.md"),
+            (
+                "subfolders_are_namespaces = true",
+                "a/../b/USR/002.md",
+                "b/USR/002.md",
+            ),
+        ] {
+            let (_tmp, mut dir) = setup_for_move(setting);
+            let hrid: Hrid = "USR-001".parse().unwrap();
+            let uuid = *dir.find_by_hrid(&hrid).unwrap().uuid;
+
+            dir.move_requirement(&hrid, dir.root.join(path)).unwrap();
+            dir.flush().unwrap();
+
+            let reloaded = Directory::new(dir.root.clone()).unwrap();
+            assert_eq!(reloaded.paths[&uuid], dir.root.join(normalised));
+            assert_eq!(reloaded.requirements().count(), 2);
+        }
     }
 
     /// A directory where `USR-001.md` exists but was skipped on load because

@@ -15,6 +15,7 @@ mod delete;
 mod frontmatter;
 mod kind;
 mod list;
+mod r#move;
 mod review;
 mod show;
 mod sync;
