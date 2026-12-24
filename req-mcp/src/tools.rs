@@ -8,7 +8,7 @@ mod search;
 
 use rmcp::{
     handler::server::wrapper::Parameters,
-    model::{CallToolResult, ServerCapabilities, ServerInfo},
+    model::{CallToolResult, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router, ErrorData as McpError, ServerHandler,
 };
 
@@ -274,11 +274,11 @@ impl ReqMcpServer {
 #[allow(clippy::unused_async_trait_impl)]
 #[tool_handler]
 impl ServerHandler for ReqMcpServer {
-    fn get_info(&self) -> ServerInfo {
-        // `ServerInfo` is `#[non_exhaustive]`, so it can only be built from its
-        // `Default` and then customised in place.
+    fn get_info(&self) -> ServerConfig {
+        // `ServerConfig` is `#[non_exhaustive]`, so it can only be built from
+        // its `Default` and then customised in place.
         #[allow(clippy::field_reassign_with_default)]
-        let mut info = ServerInfo::default();
+        let mut info = ServerConfig::default();
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
         info.instructions = Some(
             "Requirements graph MCP server (requires REQ_ROOT pointing at your requirements \
