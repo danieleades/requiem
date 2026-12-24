@@ -57,90 +57,49 @@ req 0.1.0
 
 ## Shell Completions
 
-Shell completions for bash, zsh, fish, and PowerShell are available. These provide intelligent auto-completion when you press Tab in your shell.
+`req complete <SHELL>` prints a script that lets your shell complete commands, options and their fixed values with Tab. It doesn't complete HRIDs.
 
-### Setting Up Completions
-
-Generate completion scripts using the `complete` command and install them to your shell's completion directory.
-
-#### Bash
-
-Install completions for bash:
+Bash (needs the `bash-completion` package):
 
 ```bash
-# Generate and install
-req complete bash | sudo tee /usr/share/bash-completion/completions/req > /dev/null
-
-# Or manually if you prefer
-req complete bash > req.bash
-sudo install -Dm644 req.bash /usr/share/bash-completion/completions/req
+mkdir -p ~/.local/share/bash-completion/completions
+req complete bash > ~/.local/share/bash-completion/completions/req
 ```
 
-The next time you open a new bash shell, completions will be available. Test with:
+Zsh:
 
-```bash
-req <TAB>                    # Shows available commands
-req create <TAB>             # Shows command-specific options and flags
+```zsh
+mkdir -p ~/.zfunc
+req complete zsh > ~/.zfunc/_req
 ```
 
-The generated scripts complete subcommands, flags, and their fixed value sets. They do not complete requirement HRIDs, which are read from the repository at runtime.
+Then add this to `~/.zshrc`, before any existing call to `compinit`:
 
-#### Zsh
-
-Install completions for zsh:
-
-```bash
-# Generate completion script
-req complete zsh > _req
-
-# Option 1: System-wide installation (requires sudo)
-sudo mv _req /usr/share/zsh/site-functions/
-
-# Option 2: User-level installation (recommended)
-mkdir -p ~/.local/share/zsh/site-functions
-mv _req ~/.local/share/zsh/site-functions/
-
-# Ensure the directory is in your fpath (~/.zshrc)
-export fpath=($HOME/.local/share/zsh/site-functions $fpath)
+```zsh
+fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit
 ```
 
-#### Fish
+Fish:
 
-Install completions for fish:
-
-```bash
-# Generate and install
-req complete fish | tee ~/.config/fish/completions/req.fish > /dev/null
+```fish
+mkdir -p ~/.config/fish/completions
+req complete fish > ~/.config/fish/completions/req.fish
 ```
 
-#### PowerShell
-
-Install completions for PowerShell:
+PowerShell (add to your `$PROFILE`):
 
 ```powershell
-# Append to your PowerShell profile
-req complete powershell >> $PROFILE
-
-# Or use Out-File for more control
-req complete powershell | Out-String | Out-File -FilePath $PROFILE -Append
+req complete powershell | Out-String | Invoke-Expression
 ```
 
-If you don't have a profile yet, create one:
+Elvish (add to `~/.config/elvish/rc.elv`):
 
-```powershell
-New-Item -Path $PROFILE -Type File -Force
+```elvish
+eval (req complete elvish | slurp)
 ```
 
-### After Installation
-
-Start a new shell session (or source your shell configuration) and try completion:
-
-```bash
-# Press Tab after typing
-req <TAB>
-req create <TAB>
-req show USR<TAB>
-```
+Open a new shell to start using them. Except in PowerShell and Elvish, run the command again after upgrading `req`.
 
 ## Getting Help
 

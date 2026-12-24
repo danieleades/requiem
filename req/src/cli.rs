@@ -147,7 +147,7 @@ pub enum Command {
     #[command(subcommand)]
     Export(export::Command),
 
-    /// Generate shell completion scripts
+    /// Generate a shell completion script
     Complete(complete::Command),
 }
 
@@ -177,7 +177,7 @@ impl Command {
             Self::Move(command) => command.run(&root)?,
             Self::Diagnose(command) => command.run(&root)?,
             Self::Export(command) => command.run(root)?,
-            Self::Complete(command) => command.run(),
+            Self::Complete(command) => command.run()?,
         }
         Ok(())
     }
