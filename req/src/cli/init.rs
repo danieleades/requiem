@@ -2,13 +2,16 @@
 
 use std::{fs, path::Path};
 
+use requiem_core::domain::hrid::KindString;
 use tracing::instrument;
+
+use crate::cli::parse_kind;
 
 #[derive(Debug, clap::Parser)]
 pub struct Command {
     /// Requirement kinds to create templates for
-    #[arg(long, value_name = "KIND", num_args = 1..)]
-    kinds: Vec<String>,
+    #[arg(long, value_name = "KIND", num_args = 1.., value_parser = parse_kind)]
+    kinds: Vec<KindString>,
 }
 
 impl Command {
@@ -42,19 +45,12 @@ impl Command {
         // Create templates for specified kinds
         let mut created_templates = Vec::new();
         for kind in &self.kinds {
-            let kind_upper = kind.to_uppercase();
-
-            // Validate kind format
-            if !kind_upper.chars().all(|c| c.is_ascii_uppercase()) {
-                anyhow::bail!("Invalid kind '{kind}': kinds must contain only letters (A-Z)");
-            }
-
-            let template_path = templates_dir.join(format!("{kind_upper}.md"));
+            let template_path = templates_dir.join(format!("{kind}.md"));
 
             fs::File::create(&template_path)
-                .map_err(|e| anyhow::anyhow!("Failed to create {kind_upper} template: {e}"))?;
+                .map_err(|e| anyhow::anyhow!("Failed to create {kind} template: {e}"))?;
 
-            created_templates.push(kind_upper);
+            created_templates.push(kind);
         }
 
         if !created_templates.is_empty() {

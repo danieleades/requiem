@@ -39,10 +39,28 @@ fn removing_a_kind_in_use_needs_confirmation() {
 }
 
 #[test]
-fn invalid_kinds_and_uninitialised_stores_are_errors() {
+fn a_store_must_be_initialised_first() {
     let tmp = TempDir::new().unwrap();
-    let add = |kind| stderr(&req(tmp.path(), &["kind", "add", kind]));
-    assert!(add("USR").contains("not initialized"));
+    let output = req(tmp.path(), &["kind", "add", "USR"]);
+    assert!(stderr(&output).contains("not initialized"));
+}
+
+#[test]
+fn invalid_kinds_are_refused_before_anything_is_written() {
+    let tmp = TempDir::new().unwrap();
+    for kind in ["", "US1", "A-B"] {
+        let output = req(tmp.path(), &["init", "--kinds", "USR", kind]);
+        assert_code(&output, 2);
+        assert!(!tmp.path().join(".req").exists());
+    }
+
     req_ok(tmp.path(), &["init"]);
-    assert!(add("US1").contains("Invalid kind 'US1'"));
+    for kind in ["", "US1", "A-B"] {
+        let output = req(tmp.path(), &["kind", "add", "USR", kind]);
+        assert_code(&output, 2);
+        let stderr = stderr(&output);
+        let message = format!("Invalid kind string '{kind}'");
+        assert!(stderr.contains(&message), "{stderr}");
+    }
+    assert_eq!(allowed(&tmp), "[]\n");
 }

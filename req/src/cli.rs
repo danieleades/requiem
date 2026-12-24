@@ -28,7 +28,7 @@ mod validate;
 
 use clap::ArgAction;
 use list::List;
-use requiem_core::Hrid;
+use requiem_core::{Hrid, domain::hrid::KindString};
 use show::Show;
 use validate::Validate;
 
@@ -36,6 +36,11 @@ use validate::Validate;
 /// uppercase for user convenience: `auth-sys-001` → `auth-SYS-001`.
 fn parse_hrid(s: &str) -> Result<Hrid, String> {
     Hrid::parse_lenient(s).map_err(|e| e.to_string())
+}
+
+/// Parse a kind from a CLI argument, converting it to uppercase.
+fn parse_kind(s: &str) -> Result<KindString, String> {
+    KindString::new(s.to_uppercase()).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, clap::Parser)]

@@ -378,6 +378,10 @@ async fn create_kind_keeps_external_config_edits() {
     let result = f.create_kind("req").await.unwrap();
     assert_eq!(data(&result)["allowedKinds"], json!(["USR", "SYS", "REQ"]));
     assert!(f.read(".req/config.toml").contains("digits = 5"));
+
+    for kind in ["", "US1"] {
+        assert!(f.create_kind(kind).await.is_err(), "{kind:?}");
+    }
 }
 
 #[tokio::test]

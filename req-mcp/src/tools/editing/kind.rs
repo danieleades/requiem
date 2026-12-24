@@ -2,6 +2,7 @@
 
 use std::{collections::BTreeSet, fs};
 
+use requiem_core::domain::hrid::KindString;
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -38,15 +39,11 @@ pub async fn create_requirement_kind(
 ) -> Result<CallToolResult, McpError> {
     let params = params.0;
 
-    let raw_kind = params.kind.trim();
-    if raw_kind.is_empty() {
-        return Err(McpError::invalid_params(
-            "`kind` is required",
-            Some(json!({ "field": "kind" })),
-        ));
-    }
-
-    let kind = raw_kind.to_uppercase();
+    let kind = KindString::new(params.kind.trim().to_uppercase())
+        .map_err(|error| {
+            McpError::invalid_params(error.to_string(), Some(json!({ "field": "kind" })))
+        })?
+        .to_string();
     let description_input = params.description.map(|d| d.trim().to_string());
 
     server
