@@ -22,7 +22,7 @@ New requirements start from templates: storage in `.req/templates/` ([CORE-SYS-0
 
 ## Repository Organisation
 
-[CORE-SYS-016](./CORE/SYS/016.md) defines the two directory layout modes (full HRID in the filename, or namespace folders — spec: [CLI-SPC-004](./CLI/SPC/004.md)), and [CORE-SYS-033](./CORE/SYS/033.md) covers lowercase namespace handling.
+[CORE-SYS-016](./CORE/SYS/016.md) defines the two directory layout modes (full HRID in the filename, or namespace folders — spec: [CLI-SPC-004](./CLI/SPC/004.md)), and [CORE-SYS-033](./CORE/SYS/033.md) covers lowercase namespace handling. [CORE-SYS-036](./CORE/SYS/036.md) defines which markdown files are requirements.
 
 ## CLI Commands
 

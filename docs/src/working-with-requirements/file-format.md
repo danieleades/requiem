@@ -257,9 +257,7 @@ COMPONENT-SUBCOMPONENT-SWR-123.md
 
 **HRID Consistency**: The HRID in the filename should match the HRID in the first heading. For example, `USR-001.md` should contain `# USR-001 Title`. The heading determines the HRID; `req sync --what paths` moves the file to match.
 
-If the file is not a valid requirement, Requiem will:
-- Ignore the file (if `allow_unrecognised = true` in config)
-- Return an error (if `allow_unrecognised = false`, the default)
+Markdown files without a `_version` in their frontmatter are [not requirements](../configuration/directory-structure.md#other-markdown-files), and are skipped.
 
 ## Parsing Rules
 

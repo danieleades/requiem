@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A markdown file is a requirement if its frontmatter has a `_version`. Other markdown files are always skipped, and an invalid requirement is always an error
+
 ### Added
 
 - `req review --accept --dry-run` lists the links that would be accepted, without changing them
@@ -31,7 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `req review --accept --all` accepts only the links matching `--child`, `--parent` and `--kind`, instead of every suspect link
 - `req review --accept` exits `2` when links can't be accepted because their parent is missing, and `64` when the given link doesn't exist or the selection is incomplete ([#76](https://github.com/danieleades/requiem/issues/76))
 - `req link` and `req create --parent` name an unknown requirement by its HRID, instead of printing its internal representation
-- `req config set allow_unrecognised` works, instead of rejecting the key
 - `req create` keeps the case of the namespace, and uppercases only the kind
 - `req kind add` and `req kind remove` refuse to disallow kinds that are in use, instead of leaving a store that no command can load. `req kind remove` no longer asks for confirmation, so its `--yes` option is gone
 - `req init --kinds`, `req kind add` and the MCP server refuse empty and otherwise invalid kinds before writing anything
@@ -42,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The `allow_unrecognised` setting, which is no longer needed. It is ignored in existing config files
 - The `Δ` column of `req status`, and `delta` in its JSON output, which were always `0`
 - `req diagnose paths`: use `req validate --check paths`, which exits `2` instead of `1` when files are misplaced
 

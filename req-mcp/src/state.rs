@@ -141,9 +141,9 @@ impl ServerState {
 
 /// Load the current disk state, rejecting states that look half-written.
 ///
-/// `Directory::new` treats a missing root as an empty store and, with
-/// `allow_unrecognised`, silently skips requirement files that don't parse.
-/// Either would make existing requirements appear to have been deleted.
+/// `Directory::new` treats a missing root as an empty store, and skips files
+/// without a `_version`, such as a truncated requirement. Either would make
+/// existing requirements appear to have been deleted.
 fn reload(previous: &Directory) -> Result<Directory, String> {
     let root = previous.root();
     if !root.is_dir() {

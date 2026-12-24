@@ -33,10 +33,6 @@ pub struct Config {
     /// For example, '001' (3 digits) or '0001' (4 digits).
     digits: usize,
 
-    /// Whether to allow the requirements directory to contain markdown files
-    /// with names that are not valid HRIDs
-    pub allow_unrecognised: bool,
-
     /// Whether subfolder paths contribute to the namespace of requirements.
     ///
     /// When `false` (default): The full HRID is encoded in the filename.
@@ -57,7 +53,6 @@ impl Default for Config {
             allowed_kinds: Vec::new(),
             kind_metadata: HashMap::new(),
             digits: default_digits(),
-            allow_unrecognised: false,
             subfolders_are_namespaces: false,
         }
     }
@@ -252,9 +247,6 @@ enum Versions {
         #[serde(default = "default_digits")]
         digits: usize,
 
-        #[serde(default)]
-        allow_unrecognised: bool,
-
         /// Deprecated: This field is no longer used but kept for backward
         /// compatibility
         #[serde(default, skip_serializing)]
@@ -271,7 +263,6 @@ impl From<Versions> for super::Config {
             Versions::V1 {
                 allowed_kinds,
                 digits,
-                allow_unrecognised,
                 allow_invalid: _, // Ignored for backward compatibility
                 subfolders_are_namespaces,
             } => Self {
@@ -289,7 +280,6 @@ impl From<Versions> for super::Config {
                     .map(|(kind, meta)| (kind.to_uppercase(), meta))
                     .collect(),
                 digits,
-                allow_unrecognised,
                 subfolders_are_namespaces,
             },
         }
@@ -302,7 +292,6 @@ impl From<super::Config> for Versions {
             allowed_kinds,
             mut kind_metadata,
             digits,
-            allow_unrecognised,
             subfolders_are_namespaces,
         } = config;
 
@@ -322,7 +311,6 @@ impl From<super::Config> for Versions {
         Self::V1 {
             allowed_kinds: serialized_kinds,
             digits,
-            allow_unrecognised,
             allow_invalid: false, // No longer used
             subfolders_are_namespaces,
         }
@@ -369,7 +357,7 @@ mod tests {
     fn load_reads_valid_file() {
         let mut file = tempfile::NamedTempFile::new().unwrap();
         file.write_all(
-            b"_version = \"1\"\nallowed_kinds = [\"USR\", \"SYS\"]\ndigits = 4\nallow_unrecognised = true\nsubfolders_are_namespaces = true\n",
+            b"_version = \"1\"\nallowed_kinds = [\"USR\", \"SYS\"]\ndigits = 4\nsubfolders_are_namespaces = true\n",
         )
         .unwrap();
 
@@ -380,7 +368,6 @@ mod tests {
             &["USR".to_string(), "SYS".to_string()]
         );
         assert_eq!(config.digits(), 4);
-        assert!(config.allow_unrecognised);
         assert!(config.subfolders_are_namespaces);
     }
 

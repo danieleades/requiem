@@ -83,8 +83,8 @@ impl Directory {
     /// Whether writing a requirement to `destination` would replace a file
     /// that isn't its own.
     ///
-    /// The file may not belong to any loaded requirement: with
-    /// `allow_unrecognised`, files that can't be parsed are skipped on load.
+    /// The file may not belong to a requirement: other markdown is skipped on
+    /// load.
     /// Files already queued for deletion don't count.
     fn would_overwrite(&self, destination: &Path, current: Option<&Path>) -> bool {
         !self.deletions.contains(destination) && is_occupied(destination, current)

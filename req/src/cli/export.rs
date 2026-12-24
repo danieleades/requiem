@@ -61,9 +61,7 @@ pub struct Summary {
 impl Summary {
     pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
         let file = self.file.unwrap_or_else(|| root.join("SUMMARY.md"));
-        // The summary file may live inside the requirements root; it must not
-        // be rejected as an unrecognised requirement under strict configs.
-        let directory = Directory::new_ignoring(root, std::slice::from_ref(&file))?;
+        let directory = Directory::new(root)?;
 
         let existing = fs::read_to_string(&file)
             .with_context(|| format!("failed to read {}", file.display()))?;
@@ -419,14 +417,10 @@ mod tests {
     }
 
     #[test]
-    fn run_updates_default_summary_under_strict_config() {
+    fn run_updates_default_summary() {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
 
-        // Default config from `req init`: allow_unrecognised = false. The
-        // summary file itself must still not be rejected as unrecognised.
-        std::fs::create_dir_all(root.join(".req")).unwrap();
-        std::fs::write(root.join(".req/config.toml"), "_version = \"1\"\n").unwrap();
         std::fs::write(
             root.join("USR-001.md"),
             "---\n_version: '1'\nuuid: 12345678-1234-1234-1234-123456789012\ncreated: \

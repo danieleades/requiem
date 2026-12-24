@@ -35,7 +35,6 @@ Current schema version: `1`
 _version = "1"
 allowed_kinds = ["USR", "SYS", "SWR", "TST"]
 digits = 3
-allow_unrecognised = false
 subfolders_are_namespaces = false
 ```
 
@@ -216,85 +215,6 @@ Large project:
 digits = 4
 ```
 
-### `allow_unrecognised`
-
-Allow markdown files that are not valid requirements.
-
-**Type**: Boolean
-
-**Required**: No
-
-**Default**: `false`
-
-**Valid Values**: `true`, `false`
-
-**Example**:
-```toml
-allow_unrecognised = true
-```
-
-**Purpose**:
-- Enable mixing requirements with other documentation
-- Control strictness of file validation
-
-**Behavior**:
-
-**allow_unrecognised = false** (default, strict):
-```
-docs/
-├── .req/config.toml
-├── USR-001.md     ← Loaded (valid HRID)
-├── USR-002.md     ← Loaded (valid HRID)
-└── README.md      ← ERROR: Not a valid HRID
-```
-
-Error from any command that loads the requirements:
-```
-Error: Failed to load requirements:
-  ./README.md (failed to read file: Expected frontmatter starting with '---')
-```
-
-**allow_unrecognised = true** (permissive):
-```
-docs/
-├── .req/config.toml
-├── USR-001.md     ← Loaded (valid HRID)
-├── USR-002.md     ← Loaded (valid HRID)
-└── README.md      ← Ignored (not a valid HRID)
-```
-
-No error; `README.md` is silently skipped. Files that are evidently meant to be requirements but cannot be parsed are skipped too, but `req validate` reports them.
-
-**Use Cases**:
-
-**Use `false` (default)**:
-- Dedicated requirements directory
-- Strict validation desired
-- Catch typos in filenames
-
-**Use `true`**:
-- Requirements mixed with MdBook/Sphinx content
-- Documentation and requirements in same directory
-- Legacy projects with existing non-requirement files
-
-**Examples**:
-
-Strict requirements-only:
-```toml
-_version = "1"
-allow_unrecognised = false
-```
-
-Mixed documentation:
-```toml
-_version = "1"
-allow_unrecognised = true  # Allow chapter1.md, README.md, etc.
-```
-
-**Validation**:
-- Must be boolean
-- Case-sensitive: `true` or `false` (lowercase)
-
 ### `subfolders_are_namespaces`
 
 Control whether subfolder paths contribute to requirement namespaces.
@@ -392,7 +312,6 @@ _version = "1"
 All other fields use defaults:
 - `allowed_kinds = []` (all kinds allowed)
 - `digits = 3`
-- `allow_unrecognised = false`
 - `subfolders_are_namespaces = false`
 
 ## Default Configuration
@@ -403,7 +322,6 @@ If `config.toml` is absent, equivalent to:
 _version = "1"
 allowed_kinds = []
 digits = 3
-allow_unrecognised = false
 subfolders_are_namespaces = false
 ```
 
@@ -414,7 +332,6 @@ subfolders_are_namespaces = false
 ```toml
 _version = "1"
 digits = 3
-allow_unrecognised = false
 ```
 
 ### Large Project
@@ -423,24 +340,6 @@ allow_unrecognised = false
 _version = "1"
 allowed_kinds = ["USR", "SYS", "SWR", "HWR", "TST", "DOC"]
 digits = 4  # Expect 1000+ requirements per kind
-allow_unrecognised = false
-```
-
-### Integrated Documentation
-
-```toml
-_version = "1"
-allowed_kinds = ["USR", "SYS"]
-digits = 3
-allow_unrecognised = true  # Allow MdBook/Sphinx files
-```
-
-### Migration Project
-
-```toml
-_version = "1"
-digits = 3
-allow_unrecognised = true   # Mixed content during migration
 ```
 
 ### Aerospace (DO-178C)
@@ -449,7 +348,6 @@ allow_unrecognised = true   # Mixed content during migration
 _version = "1"
 allowed_kinds = ["URQT", "SRQT", "SWRQT", "HWRQT", "TRQT"]
 digits = 4
-allow_unrecognised = false
 ```
 
 ## Validation
@@ -480,7 +378,6 @@ Fields:
 - `_version` (required)
 - `allowed_kinds` (optional)
 - `digits` (optional)
-- `allow_unrecognised` (optional)
 - `subfolders_are_namespaces` (optional)
 
 ## Troubleshooting
@@ -525,9 +422,9 @@ allowed_kinds = []  # Allow all kinds
 
 ### Files Ignored Unexpectedly
 
-**Problem**: Valid requirement files not loaded.
+**Problem**: A requirement file is not loaded.
 
-**Solution**: Run `req validate`, or set `allow_unrecognised = false` to get error messages.
+**Solution**: Check that its frontmatter has a `_version`. [Files without one are skipped](../configuration/directory-structure.md#other-markdown-files).
 
 ## Summary
 
@@ -542,13 +439,11 @@ allowed_kinds = []  # Allow all kinds
 **Optional fields**:
 - `allowed_kinds`: Restrict requirement kinds (default: `[]`, allow all)
 - `digits`: HRID digit padding (default: `3`)
-- `allow_unrecognised`: Allow non-HRID files (default: `false`)
 - `subfolders_are_namespaces`: Use path-based structure (default: `false`)
 
 **Defaults**:
 - All kinds allowed
 - 3-digit HRID padding
-- Strict file validation (non-HRID files rejected)
 - Filename-based directory structure
 
 ## Next Steps

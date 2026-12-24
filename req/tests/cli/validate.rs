@@ -26,8 +26,8 @@ fn validate_json(tmp: &TempDir, code: i32) -> Value {
 }
 
 #[test]
-fn broken_requirement_is_reported_but_other_markdown_is_not() {
-    let tmp = store("allow_unrecognised = true\n");
+fn broken_requirement_is_an_error_but_other_markdown_is_not() {
+    let tmp = store("");
     write(&tmp, "README.md", "# Read me\n");
     write(&tmp, "USR-001.md", &requirement(A, "USR-001", None));
     let healthy = validate_json(&tmp, 0);
@@ -35,6 +35,11 @@ fn broken_requirement_is_reported_but_other_markdown_is_not() {
     assert_eq!(healthy["total_requirements"], 1);
 
     write(&tmp, "USR-002.md", "---\n_version: '1'\n---\n# USR-002\n");
+
+    let status = req(tmp.path(), &["status"]);
+    assert_eq!(status.status.code(), Some(1));
+    assert!(stderr(&status).contains("USR-002.md"), "{status:?}");
+    assert!(!stderr(&status).contains("README.md"), "{status:?}");
 
     let report = validate_json(&tmp, 2);
     let structure = report["issues"]["structure"].as_array().unwrap();
@@ -67,7 +72,7 @@ fn broken_requirement_is_reported_but_other_markdown_is_not() {
 #[test]
 fn all_problems_are_reported_together() {
     let tmp = store("allowed_kinds = [\"USR\", \"SYS\"]\n");
-    write(&tmp, "README.md", "# Read me\n");
+    write(&tmp, "broken.md", "---\n_version: '1'\n---\n");
     write(&tmp, "USR-001.md", &requirement(A, "USR-001", None));
     write(&tmp, "USR-002.md", &requirement(A, "USR-002", None));
     write(&tmp, "USR-003.md", &requirement(B, "USR-001", None));
@@ -174,10 +179,10 @@ fn fix_changes_nothing_when_structure_is_damaged() {
     // Moving misplaced.md to its canonical path would overwrite the broken
     // or duplicate file there.
     for occupant in [
-        "---\nuuid: broken\n---\n# USR-001\n".to_string(),
+        "---\n_version: '1'\n---\n# USR-001\n".to_string(),
         requirement(B, "USR-001", None),
     ] {
-        let tmp = store("allow_unrecognised = true\n");
+        let tmp = store("");
         write(&tmp, "USR-001.md", &occupant);
         write(&tmp, "misplaced.md", &requirement(A, "USR-001", None));
         write(&tmp, "elsewhere.md", &requirement(C, "SYS-001", None));

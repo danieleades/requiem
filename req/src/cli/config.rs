@@ -19,8 +19,6 @@ use crate::cli::terminal::Colorize;
 /// Available configuration keys:
 ///   `subfolders_are_namespaces`  Path mode (true) vs filename mode (false)
 ///   digits                      Number of digits for HRID padding (default: 3)
-///   `allow_unrecognised`         Allow non-HRID markdown files (default:
-/// false)
 ///
 /// Note: Use 'req kind' commands to manage `allowed_kinds` configuration.
 pub struct Command {
@@ -38,7 +36,7 @@ enum ConfigCommand {
         /// Configuration key to retrieve
         ///
         /// Available keys: `subfolders_are_namespaces`, digits,
-        /// `allow_unrecognised`, `allowed_kinds`
+        /// `allowed_kinds`
         key: String,
     },
 
@@ -46,11 +44,10 @@ enum ConfigCommand {
     ///
     /// Examples:
     ///   req config set `subfolders_are_namespaces` true
-    ///   req config set `allow_unrecognised` false
     Set {
         /// Configuration key to set
         ///
-        /// Settable keys: `subfolders_are_namespaces`, `allow_unrecognised`
+        /// Settable keys: `subfolders_are_namespaces`
         key: String,
 
         /// Value to set
@@ -88,7 +85,6 @@ impl Command {
             }
         );
         println!("  digits: {}", config.digits());
-        println!("  allow_unrecognised: {}", config.allow_unrecognised);
         if config.allowed_kinds().is_empty() {
             println!("  allowed_kinds: {} (all kinds allowed)", "[]".dim());
         } else {
@@ -111,9 +107,6 @@ impl Command {
             "digits" => {
                 println!("{}", config.digits());
             }
-            "allow_unrecognised" => {
-                println!("{}", config.allow_unrecognised);
-            }
             "allowed_kinds" => {
                 if config.allowed_kinds().is_empty() {
                     println!("[]");
@@ -126,7 +119,7 @@ impl Command {
             _ => {
                 anyhow::bail!(
                     "Unknown configuration key: '{key}'\n\nAvailable keys:\n  \
-                     subfolders_are_namespaces\n  digits\n  allow_unrecognised\n  allowed_kinds",
+                     subfolders_are_namespaces\n  digits\n  allowed_kinds",
                 );
             }
         }
@@ -184,18 +177,9 @@ impl Command {
                         .dim()
                 );
             }
-            "allow_unrecognised" => {
-                config.allow_unrecognised = parse_bool(value)?;
-                config
-                    .save(config_path)
-                    .map_err(|e| anyhow::anyhow!("{e}"))?;
-
-                println!("{}", format!("allow_unrecognised: {value}").success());
-            }
             _ => {
                 return Err(anyhow::anyhow!(
-                    "Unknown configuration key: '{key}'\nSupported keys: \
-                     subfolders_are_namespaces, allow_unrecognised",
+                    "Unknown configuration key: '{key}'\nSupported keys: subfolders_are_namespaces",
                 ));
             }
         }

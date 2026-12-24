@@ -110,7 +110,7 @@ Reports every problem found, with how to resolve it. By default all checks run; 
 - `links` — circular dependencies, parents that do not exist, and stale parent HRIDs
 - `suspect` — parents that changed since the link was last reviewed
 
-With `allow_unrecognised = true`, a markdown file that cannot be parsed is only reported if its frontmatter shows that it is meant to be a requirement. Otherwise every such file is reported.
+Markdown files without a `_version` in their frontmatter are [not requirements](../configuration/directory-structure.md#other-markdown-files), so they are not checked.
 
 A link to a requirement whose own file has a structural problem is not reported as broken. Resolve structural problems first, then validate again.
 
@@ -164,10 +164,10 @@ Registers allowed kinds and optional descriptions in `.req/config.toml`. If no k
 ```
 req config show
 req config get <KEY>
-req config set <KEY> <true|false>
+req config set subfolders_are_namespaces <true|false>
 ```
 
-Shows or changes `.req/config.toml`. `set` accepts `subfolders_are_namespaces` and `allow_unrecognised`; edit the file for other settings, and use `req kind` for kinds.
+Shows or changes `.req/config.toml`. Only `subfolders_are_namespaces` can be set; edit the file for other settings, and use `req kind` for kinds.
 
 ### export summary
 

@@ -1,6 +1,6 @@
 # MdBook
 
-Requiem can be used alongside MdBook. As `src/` also contains files that are not requirements, `src/.req/config.toml` sets `allow_unrecognised = true`.
+Requiem can be used alongside MdBook. Requiem skips the files in `src/` that are not requirements.
 
 ## Generated Navigation
 
