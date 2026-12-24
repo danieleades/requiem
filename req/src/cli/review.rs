@@ -108,48 +108,44 @@ impl Command {
 
         self.apply_filters(&mut suspect_links);
 
-        // Handle empty results
-        if suspect_links.is_empty() {
-            if self.child.is_some() || self.parent.is_some() || self.kind.is_some() {
-                println!("No suspect links matched the specified filters.");
-                return Ok(());
-            }
-            println!("{}", "✅ No suspect links detected.".success());
-            return Ok(());
-        }
-
-        // Quiet mode bypasses all formatting
-        if self.quiet {
-            for link in &suspect_links {
-                println!(
-                    "{} {}",
-                    link.child_hrid.display(digits),
-                    link.parent_hrid.display(digits)
-                );
-            }
-            std::process::exit(2);
-        }
-
-        // Show stats if requested
-        if self.stats {
-            Self::output_stats(&suspect_links, digits);
-            println!();
-        }
-
         match self.format {
+            // Quiet mode bypasses all formatting
+            _ if self.quiet => {
+                for link in &suspect_links {
+                    println!(
+                        "{} {}",
+                        link.child_hrid.display(digits),
+                        link.parent_hrid.display(digits)
+                    );
+                }
+            }
             SuspectFormat::Json => {
                 Self::output_json(&suspect_links, &directory, digits)?;
             }
             SuspectFormat::Ndjson => {
                 Self::output_ndjson(&suspect_links, &directory, digits)?;
             }
+            SuspectFormat::Table if suspect_links.is_empty() => {
+                if self.child.is_some() || self.parent.is_some() || self.kind.is_some() {
+                    println!("No suspect links matched the specified filters.");
+                } else {
+                    println!("{}", "✅ No suspect links detected.".success());
+                }
+            }
             SuspectFormat::Table => {
+                if self.stats {
+                    Self::output_stats(&suspect_links, digits);
+                    println!();
+                }
                 self.output_table(&suspect_links, &directory, digits);
             }
         }
 
         // Exit with code 2 to indicate suspect links exist (for CI)
-        std::process::exit(2);
+        if !suspect_links.is_empty() {
+            std::process::exit(2);
+        }
+        Ok(())
     }
 
     /// Apply the `--child`, `--parent`, and `--kind` filters in place.
