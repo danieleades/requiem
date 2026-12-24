@@ -44,7 +44,7 @@ Namespaces divide a large set of requirements, for example by component. Small p
 req create AUTH-USR --title "Log in with a password"
 ```
 
-Each combination of namespace and kind is numbered separately. `req create` converts namespaces to uppercase.
+Each combination of namespace and kind is numbered separately.
 
 ## Numbering
 
