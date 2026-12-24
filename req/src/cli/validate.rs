@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use requiem_core::{storage::LenientLoad, Directory};
+use requiem_core::{Directory, storage::LenientLoad};
 use tracing::instrument;
 
 mod check;

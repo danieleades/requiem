@@ -5,8 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rmcp::{handler::server::wrapper::Parameters, model::CallToolResult, ErrorData as McpError};
-use serde_json::{json, Value};
+use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
+use serde_json::{Value, json};
 
 use super::{discovery, editing, lineage, search};
 use crate::{server::ReqMcpServer, state::ServerState};
@@ -253,9 +253,11 @@ async fn every_read_tool_flags_stale_data() {
 async fn half_written_file_is_not_a_deletion_when_unrecognised_files_are_allowed() {
     let f = Fixture::with_config("_version = \"1\"\nallow_unrecognised = true\n");
     fs::write(f.path("notes.md"), "not a requirement").unwrap();
-    assert!(data(&f.get("USR-001").await.unwrap())
-        .get("stale")
-        .is_none());
+    assert!(
+        data(&f.get("USR-001").await.unwrap())
+            .get("stale")
+            .is_none()
+    );
 
     fs::write(f.path("SYS-001.md"), BROKEN).unwrap();
     let result = f.get("USR-001").await.unwrap();
@@ -357,9 +359,11 @@ async fn create_kind_refuses_to_make_the_store_unloadable() {
     let before = f.read(".req/config.toml");
     assert!(f.create_kind("REQ").await.is_err());
     assert_eq!(f.read(".req/config.toml"), before);
-    assert!(data(&f.get("USR-001").await.unwrap())
-        .get("stale")
-        .is_none());
+    assert!(
+        data(&f.get("USR-001").await.unwrap())
+            .get("stale")
+            .is_none()
+    );
 }
 
 #[tokio::test]

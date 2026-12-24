@@ -10,11 +10,11 @@ use std::{
     path::PathBuf,
 };
 
-use clap::{builder::ValueParser, CommandFactory};
-use clap_complete::{env::Shells, ArgValueCompleter, CompleteEnv, CompletionCandidate, Shell};
+use clap::{CommandFactory, builder::ValueParser};
+use clap_complete::{ArgValueCompleter, CompleteEnv, CompletionCandidate, Shell, env::Shells};
 use requiem_core::Directory;
 
-use crate::cli::{parse_hrid, Cli};
+use crate::cli::{Cli, parse_hrid};
 
 const VARIABLE: &str = "COMPLETE";
 

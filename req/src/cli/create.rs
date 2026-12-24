@@ -183,10 +183,12 @@ mod tests {
         let directory = Directory::new(root).expect("failed to load directory");
         let child = find_with_kind(&directory, "USR");
 
-        assert!(child
-            .parents
-            .iter()
-            .any(|(_uuid, info)| info.hrid == *parent.hrid()));
+        assert!(
+            child
+                .parents
+                .iter()
+                .any(|(_uuid, info)| info.hrid == *parent.hrid())
+        );
         assert_eq!(child.title, "Child");
         assert_eq!(child.body, "body text");
     }

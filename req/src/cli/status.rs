@@ -6,7 +6,7 @@ use clap::Parser;
 use requiem_core::Directory;
 use tracing::instrument;
 
-use super::terminal::{is_narrow, Colorize};
+use super::terminal::{Colorize, is_narrow};
 
 mod baseline;
 
@@ -84,11 +84,7 @@ impl Summary {
 /// The signed change from `before` to `now`.
 fn delta(now: usize, before: usize) -> i64 {
     let magnitude = i64::try_from(now.abs_diff(before)).unwrap_or(i64::MAX);
-    if now < before {
-        -magnitude
-    } else {
-        magnitude
-    }
+    if now < before { -magnitude } else { magnitude }
 }
 
 /// Formats a delta for display, with `–` standing for an unknown one.
@@ -256,7 +252,7 @@ mod tests {
     use requiem_core::Directory;
     use tempfile::tempdir;
 
-    use super::{format_delta, Command, Summary};
+    use super::{Command, Summary, format_delta};
 
     #[test]
     fn narrow_layout_shows_deltas() {

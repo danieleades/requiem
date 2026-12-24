@@ -7,7 +7,7 @@ use std::{
 };
 
 use serde_json::Value;
-use tempfile::{tempdir, TempDir};
+use tempfile::{TempDir, tempdir};
 
 /// Runs git, independently of the machine's configuration.
 fn git(dir: &Path, args: &[&str]) {

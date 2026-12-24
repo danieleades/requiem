@@ -8,9 +8,9 @@ use std::{collections::HashSet, path::PathBuf};
 
 use uuid::Uuid;
 
-use super::{load, Directory, DirectoryLoadError};
+use super::{Directory, DirectoryLoadError, load};
 use crate::{
-    domain::{requirement::LoadError, Hrid, TreeInsertError},
+    domain::{Hrid, TreeInsertError, requirement::LoadError},
     storage::{hrid_from_path, markdown::parse_content},
 };
 

@@ -3,8 +3,8 @@
 use serde_json::json;
 
 use super::{
-    CheckType, LinkIssue, StructureIssue, StructureIssueKind, Validate, ValidationResult,
-    ALL_CHECKS,
+    ALL_CHECKS, CheckType, LinkIssue, StructureIssue, StructureIssueKind, Validate,
+    ValidationResult,
 };
 use crate::cli::terminal::Colorize;
 

@@ -6,7 +6,7 @@ use nonempty::NonEmpty;
 use uuid::Uuid;
 
 use super::Directory;
-use crate::{domain::Hrid, Requirement};
+use crate::{Requirement, domain::Hrid};
 
 /// Error type for flush failures.
 #[derive(Debug, thiserror::Error)]

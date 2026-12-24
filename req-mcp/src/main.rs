@@ -10,7 +10,7 @@ mod tools;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use rmcp::{transport::stdio, ServiceExt};
+use rmcp::{ServiceExt, transport::stdio};
 use server::ReqMcpServer;
 use state::ServerState;
 

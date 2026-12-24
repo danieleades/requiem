@@ -10,10 +10,10 @@ use std::{
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use walkdir::WalkDir;
 
-use super::{integrity, Directory, DisallowedKind, DuplicateRequirement};
+use super::{Directory, DisallowedKind, DuplicateRequirement, integrity};
 use crate::{
-    domain::{requirement::LoadError, Config, Hrid, Tree, TreeInsertError},
     Requirement,
+    domain::{Config, Hrid, Tree, TreeInsertError, requirement::LoadError},
 };
 
 /// Error type for directory loading operations.

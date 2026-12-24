@@ -13,7 +13,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use requiem_core::Directory;
 
 use crate::cli::terminal::Colorize;
@@ -393,23 +393,29 @@ mod tests {
     fn splice_rejects_missing_or_malformed_markers() {
         assert!(splice("no markers here", "x").is_err());
         assert!(splice("<!-- requiem:summary:start -->", "x").is_err());
-        assert!(splice(
-            "<!-- requiem:summary:end -->\n<!-- requiem:summary:start -->",
-            "x"
-        )
-        .is_err());
-        assert!(splice(
-            "<!-- requiem:summary:start -->\n<!-- requiem:summary:start -->\n<!-- \
-             requiem:summary:end -->",
-            "x"
-        )
-        .is_err());
-        assert!(splice(
-            "<!-- requiem:summary:start -->\n<!-- requiem:summary:end -->\n<!-- \
-             requiem:summary:end -->",
-            "x"
-        )
-        .is_err());
+        assert!(
+            splice(
+                "<!-- requiem:summary:end -->\n<!-- requiem:summary:start -->",
+                "x"
+            )
+            .is_err()
+        );
+        assert!(
+            splice(
+                "<!-- requiem:summary:start -->\n<!-- requiem:summary:start -->\n<!-- \
+                 requiem:summary:end -->",
+                "x"
+            )
+            .is_err()
+        );
+        assert!(
+            splice(
+                "<!-- requiem:summary:start -->\n<!-- requiem:summary:end -->\n<!-- \
+                 requiem:summary:end -->",
+                "x"
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -9,9 +9,10 @@ mod reload_tests;
 mod search;
 
 use rmcp::{
+    ErrorData as McpError, ServerHandler,
     handler::server::wrapper::Parameters,
     model::{CallToolResult, ServerCapabilities, ServerConfig},
-    tool, tool_handler, tool_router, ErrorData as McpError, ServerHandler,
+    tool, tool_handler, tool_router,
 };
 
 use crate::server::ReqMcpServer;

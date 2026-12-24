@@ -6,9 +6,9 @@ use clap::ValueEnum;
 use serde::{Serialize, Serializer};
 
 use super::{
+    OutputFormat,
     entry::{Entries, Entry, LinkRef},
     row::{Direction, Row},
-    OutputFormat,
 };
 
 /// Available table columns.
@@ -350,7 +350,7 @@ fn csv_escape(value: &str) -> String {
 mod tests {
     use super::{
         super::{
-            fixtures::{entries, no_filters, CHILD, LEAF, ROOT},
+            fixtures::{CHILD, LEAF, ROOT, entries, no_filters},
             row::{produce_base_rows, produce_direction_rows, produce_tree_rows},
         },
         *,

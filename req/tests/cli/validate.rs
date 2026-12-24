@@ -5,7 +5,7 @@ use std::fs;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use super::{req, requirement, snapshot, stderr, stdout, write, A, B, C};
+use super::{A, B, C, req, requirement, snapshot, stderr, stdout, write};
 
 fn store(config: &str) -> TempDir {
     let tmp = TempDir::new().unwrap();
@@ -40,10 +40,12 @@ fn broken_requirement_is_reported_but_other_markdown_is_not() {
     let structure = report["issues"]["structure"].as_array().unwrap();
     assert_eq!(structure.len(), 1);
     assert_eq!(structure[0]["type"], "invalid_file");
-    assert!(structure[0]["path"]
-        .as_str()
-        .unwrap()
-        .ends_with("USR-002.md"));
+    assert!(
+        structure[0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("USR-002.md")
+    );
     assert!(structure[0]["reason"].as_str().unwrap().contains("uuid"));
     assert_eq!(report["summary"]["manual_issues"], 1);
 

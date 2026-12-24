@@ -6,7 +6,7 @@ use std::{
 };
 
 use super::Directory;
-use crate::domain::{requirement::LoadError, Hrid};
+use crate::domain::{Hrid, requirement::LoadError};
 
 /// Result of accepting a suspect link.
 #[derive(Debug)]
@@ -374,7 +374,7 @@ impl Directory {
 #[cfg(test)]
 mod tests {
     use super::{super::setup_temp_directory, *};
-    use crate::{domain::requirement::Parent, Requirement};
+    use crate::{Requirement, domain::requirement::Parent};
 
     #[test]
     fn update_hrids_corrects_outdated_parent_hrids() {

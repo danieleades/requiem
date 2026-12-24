@@ -7,13 +7,13 @@ use std::{
 
 use super::Directory;
 use crate::{
+    Requirement,
     domain::{
-        hrid::{KindString, NamespaceSegment},
         Hrid, LinkRequirementError, RemoveRequirementError, RenameError, RequirementView,
         UnlinkRequirementError,
+        hrid::{KindString, NamespaceSegment},
     },
     storage::markdown::trim_empty_lines,
-    Requirement,
 };
 
 /// Error type for adding requirements.

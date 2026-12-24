@@ -8,7 +8,7 @@ use std::{
     str, thread,
 };
 
-use requiem_core::{storage::MarkdownRequirement, Requirement};
+use requiem_core::{Requirement, storage::MarkdownRequirement};
 
 /// Repository-local variables that git exports to hooks and aliases. They
 /// would override discovery of the repository that contains the root.
