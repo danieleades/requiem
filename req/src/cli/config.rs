@@ -142,10 +142,7 @@ impl Command {
 
         match key {
             "subfolders_are_namespaces" => {
-                let bool_value = value
-                    .parse::<bool>()
-                    .map_err(|_| anyhow::anyhow!("Value must be 'true' or 'false'"))?;
-
+                let bool_value = parse_bool(value)?;
                 config.set_subfolders_are_namespaces(bool_value);
                 config
                     .save(config_path)
@@ -187,12 +184,27 @@ impl Command {
                         .dim()
                 );
             }
+            "allow_unrecognised" => {
+                config.allow_unrecognised = parse_bool(value)?;
+                config
+                    .save(config_path)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+
+                println!("{}", format!("allow_unrecognised: {value}").success());
+            }
             _ => {
                 return Err(anyhow::anyhow!(
-                    "Unknown configuration key: '{key}'\nSupported keys: subfolders_are_namespaces",
+                    "Unknown configuration key: '{key}'\nSupported keys: \
+                     subfolders_are_namespaces, allow_unrecognised",
                 ));
             }
         }
         Ok(())
     }
+}
+
+fn parse_bool(value: &str) -> anyhow::Result<bool> {
+    value
+        .parse()
+        .map_err(|_| anyhow::anyhow!("Value must be 'true' or 'false'"))
 }

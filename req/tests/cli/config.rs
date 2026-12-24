@@ -11,15 +11,14 @@ fn values_can_be_set_and_read_back() {
 
     req_ok(tmp.path(), &["init"]);
     assert_eq!(get("digits"), "3\n");
-    assert_eq!(get("subfolders_are_namespaces"), "false\n");
 
-    req_ok(
-        tmp.path(),
-        &["config", "set", "subfolders_are_namespaces", "true"],
-    );
-    assert_eq!(get("subfolders_are_namespaces"), "true\n");
-    let all = req_ok(tmp.path(), &["config", "show"]);
-    assert!(all.contains("subfolders_are_namespaces: true"), "{all}");
+    for key in ["subfolders_are_namespaces", "allow_unrecognised"] {
+        assert_eq!(get(key), "false\n");
+        req_ok(tmp.path(), &["config", "set", key, "true"]);
+        assert_eq!(get(key), "true\n");
+        let all = req_ok(tmp.path(), &["config", "show"]);
+        assert!(all.contains(&format!("{key}: true")), "{all}");
+    }
 }
 
 #[test]
@@ -36,6 +35,10 @@ fn unknown_keys_and_invalid_values_are_errors() {
         ),
         (
             &["set", "subfolders_are_namespaces", "yes"],
+            "must be 'true' or 'false'",
+        ),
+        (
+            &["set", "allow_unrecognised", "yes"],
             "must be 'true' or 'false'",
         ),
     ] {
