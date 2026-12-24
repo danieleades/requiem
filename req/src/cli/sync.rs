@@ -34,11 +34,11 @@ pub struct Command {
     #[arg(long)]
     dry_run: bool,
 
-    /// Skip confirmation prompts
+    /// Skip the confirmation prompt before moving files
     #[arg(long, short)]
     yes: bool,
 
-    /// Suppress output
+    /// Suppress output, except for the confirmation prompt
     #[arg(long, short)]
     quiet: bool,
 }
@@ -47,276 +47,66 @@ impl Command {
     #[instrument]
     pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
         let mut directory = Directory::new(root)?;
+        let stale = match self.what {
+            SyncWhat::Parents | SyncWhat::All => directory.check_hrid_drift(),
+            SyncWhat::Paths => Vec::new(),
+        };
+        let misplaced = match self.what {
+            SyncWhat::Paths | SyncWhat::All => directory.check_path_drift(),
+            SyncWhat::Parents => Vec::new(),
+        };
 
-        match (self.what, self.check, self.dry_run) {
-            (SyncWhat::Parents, true, _) => {
-                self.check_parent_drift(&directory);
-                Ok(())
-            }
-            (SyncWhat::Parents, false, dry_run) => self.sync_parents(&mut directory, dry_run),
-            (SyncWhat::Paths, true, _) => {
-                self.check_path_drift(&directory);
-                Ok(())
-            }
-            (SyncWhat::Paths, false, dry_run) => self.sync_paths(&mut directory, dry_run),
-            (SyncWhat::All, check, dry_run) => self.sync_all(&mut directory, check, dry_run),
-        }
-    }
-
-    fn check_parent_drift(&self, directory: &Directory) {
-        let would_update = directory.check_hrid_drift();
-        if would_update.is_empty() {
+        if stale.is_empty() && misplaced.is_empty() {
             if !self.quiet {
-                println!("{}", "✅ No HRID drift detected.".success());
-            }
-        } else {
-            if !self.quiet {
-                println!(
-                    "{}",
-                    format!(
-                        "⚠️  {} requirements have stale parent HRIDs",
-                        would_update.len()
-                    )
-                    .warning()
-                );
-                for hrid in &would_update {
-                    println!("  • {}", hrid.display(directory.config().digits()));
-                }
-            }
-            std::process::exit(2);
-        }
-    }
-
-    fn sync_parents(&self, directory: &mut Directory, dry_run: bool) -> anyhow::Result<()> {
-        let updated = directory.update_hrids();
-
-        if updated.is_empty() {
-            if !self.quiet {
-                println!("{}", "✅ All parent HRIDs are current.".success());
-            }
-            return Ok(());
-        }
-
-        if dry_run {
-            if !self.quiet {
-                println!("Would update {} parent HRIDs:", updated.len());
-                for hrid in &updated {
-                    println!("  • {}", hrid.display(directory.config().digits()));
-                }
-            }
-            return Ok(());
-        }
-
-        directory.flush()?;
-
-        if !self.quiet {
-            println!(
-                "{}",
-                format!("✅ Updated {} parent HRIDs", updated.len()).success()
-            );
-        }
-        Ok(())
-    }
-
-    fn check_path_drift(&self, directory: &Directory) {
-        let misplaced = directory.check_path_drift();
-        if misplaced.is_empty() {
-            if !self.quiet {
-                println!(
-                    "{}",
-                    "✅ All requirements are in canonical locations.".success()
-                );
-            }
-        } else {
-            if !self.quiet {
-                println!(
-                    "{}",
-                    format!("⚠️  {} requirements are misplaced", misplaced.len()).warning()
-                );
-                for (hrid, current, canonical) in &misplaced {
-                    println!(
-                        "  • {} ({} → {})",
-                        hrid.display(directory.config().digits()),
-                        current.display(),
-                        canonical.display()
-                    );
-                }
-            }
-            std::process::exit(2);
-        }
-    }
-
-    fn sync_paths(&self, directory: &mut Directory, dry_run: bool) -> anyhow::Result<()> {
-        let misplaced = directory.check_path_drift();
-
-        if misplaced.is_empty() {
-            if !self.quiet {
-                println!(
-                    "{}",
-                    "✅ All requirements are in canonical locations.".success()
-                );
+                println!("{}", "✅ Nothing to synchronize.".success());
             }
             return Ok(());
         }
 
         // Report conflicts before showing a plan that can't be carried out.
-        directory.check_sync_paths()?;
-
-        if dry_run {
-            if !self.quiet {
-                println!("Would move {} files:", misplaced.len());
-                for (hrid, current, canonical) in &misplaced {
-                    println!(
-                        "  • {}: {} → {}",
-                        hrid.display(directory.config().digits()),
-                        current.display(),
-                        canonical.display()
-                    );
-                }
-            }
-            return Ok(());
+        if !self.check && !misplaced.is_empty() {
+            directory.check_sync_paths()?;
         }
 
-        // Confirm before moving files
-        if !self.yes {
-            println!(
-                "Will move {} files to canonical locations:",
-                misplaced.len()
-            );
-            for (hrid, current, canonical) in &misplaced {
-                println!(
-                    "  • {}: {} → {}",
-                    hrid.display(directory.config().digits()),
-                    current.display(),
-                    canonical.display()
-                );
+        let confirm = !(self.check || self.dry_run || self.yes || misplaced.is_empty());
+        if confirm || !self.quiet {
+            let digits = directory.config().digits();
+            if !stale.is_empty() {
+                println!("Outdated parent HRIDs in {} requirements:", stale.len());
+                for hrid in &stale {
+                    println!("  • {}", hrid.display(digits));
+                }
             }
+            if !misplaced.is_empty() {
+                println!("Misplaced files: {}", misplaced.len());
+                for (hrid, from, to) in &misplaced {
+                    let hrid = hrid.display(digits);
+                    println!("  • {hrid}: {} → {}", from.display(), to.display());
+                }
+            }
+        }
 
+        if self.check {
+            std::process::exit(2);
+        }
+        if self.dry_run {
+            return Ok(());
+        }
+        if confirm {
             super::prompt_to_proceed()?;
         }
 
-        let moved = directory.sync_paths()?;
-
-        if !self.quiet {
-            println!("{}", format!("✅ Moved {} files", moved.len()).success());
+        // Moving is the step more likely to fail, so it comes first.
+        if !misplaced.is_empty() {
+            directory.sync_paths()?;
         }
-        Ok(())
-    }
-
-    fn sync_all(
-        &self,
-        directory: &mut Directory,
-        check: bool,
-        dry_run: bool,
-    ) -> anyhow::Result<()> {
-        let hrid_drift = directory.check_hrid_drift();
-        let path_drift = directory.check_path_drift();
-
-        if check {
-            self.check_all_drift(&hrid_drift, &path_drift);
-            return Ok(());
-        }
-
-        if dry_run {
-            self.dry_run_all(&hrid_drift, &path_drift);
-            return Ok(());
-        }
-
-        // Confirm before making changes
-        if !self.yes && (!hrid_drift.is_empty() || !path_drift.is_empty()) {
-            Self::confirm_sync_all(&hrid_drift, &path_drift)?;
-        }
-
-        // Perform both updates
-        let updated_hrids = directory.update_hrids();
-        if !updated_hrids.is_empty() {
+        if !stale.is_empty() {
+            directory.update_hrids();
             directory.flush()?;
         }
-
-        let moved = directory.sync_paths()?;
-
         if !self.quiet {
-            if !updated_hrids.is_empty() {
-                println!(
-                    "{}",
-                    format!("✅ Updated {} parent HRIDs", updated_hrids.len()).success()
-                );
-            }
-            if !moved.is_empty() {
-                println!("{}", format!("✅ Moved {} files", moved.len()).success());
-            }
-            if updated_hrids.is_empty() && moved.is_empty() {
-                println!("{}", "✅ Everything is synchronized.".success());
-            }
+            println!("{}", "✅ Synchronized.".success());
         }
-        Ok(())
-    }
-
-    fn check_all_drift(
-        &self,
-        hrid_drift: &[requiem_core::Hrid],
-        path_drift: &[(requiem_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
-    ) {
-        let has_drift = !hrid_drift.is_empty() || !path_drift.is_empty();
-
-        if !self.quiet {
-            if !hrid_drift.is_empty() {
-                println!(
-                    "{}",
-                    format!(
-                        "⚠️  {} requirements have stale parent HRIDs",
-                        hrid_drift.len()
-                    )
-                    .warning()
-                );
-            }
-            if !path_drift.is_empty() {
-                println!(
-                    "{}",
-                    format!("⚠️  {} requirements are misplaced", path_drift.len()).warning()
-                );
-            }
-            if !has_drift {
-                println!("{}", "✅ Everything is synchronized.".success());
-            }
-        }
-
-        if has_drift {
-            std::process::exit(2);
-        }
-    }
-
-    fn dry_run_all(
-        &self,
-        hrid_drift: &[requiem_core::Hrid],
-        path_drift: &[(requiem_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
-    ) {
-        if !self.quiet {
-            if !hrid_drift.is_empty() {
-                println!("Would update {} parent HRIDs", hrid_drift.len());
-            }
-            if !path_drift.is_empty() {
-                println!("Would move {} files", path_drift.len());
-            }
-            if hrid_drift.is_empty() && path_drift.is_empty() {
-                println!("{}", "✅ Everything is synchronized.".success());
-            }
-        }
-    }
-
-    fn confirm_sync_all(
-        hrid_drift: &[requiem_core::Hrid],
-        path_drift: &[(requiem_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
-    ) -> anyhow::Result<()> {
-        println!("Will synchronize:");
-        if !hrid_drift.is_empty() {
-            println!("  • Update {} parent HRIDs", hrid_drift.len());
-        }
-        if !path_drift.is_empty() {
-            println!("  • Move {} files", path_drift.len());
-        }
-
-        super::prompt_to_proceed()?;
         Ok(())
     }
 }

@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `req sync --what all` changes nothing if a file can't be moved, instead of updating only the parent HRIDs
+- `req sync` and `req validate --fix` ask before moving files even with `--quiet`. Use `--yes` to skip the prompt
+- `req validate --fix --output json` prints only JSON on stdout
 - Rewriting a file keeps frontmatter fields that Requiem doesn't recognise, instead of deleting them; a duplicated field is now an error
 - An indented `---` inside a multi-line frontmatter value no longer ends the frontmatter
 - `req delete --cascade` deletes requirements that have children, instead of failing

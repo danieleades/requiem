@@ -1,4 +1,6 @@
 //! Automatic repair of fixable validation issues.
+//!
+//! Messages go to stderr, to keep the report on stdout parseable.
 
 use requiem_core::Directory;
 
@@ -12,16 +14,16 @@ impl Validate {
     ) -> anyhow::Result<()> {
         if self.dry_run {
             if !self.quiet {
-                println!("\nDry run: showing what would be fixed...\n");
+                eprintln!("\nDry run: showing what would be fixed...\n");
                 preview_fixes(result);
             }
             return Ok(());
         }
 
         // Confirm before fixing
-        if !self.yes && !self.quiet {
+        if !self.yes {
             let fixable = result.count_fixable_issues();
-            println!("\nWill fix {fixable} issues:");
+            eprintln!("\nWill fix {fixable} issues:");
             preview_fixes(result);
 
             crate::cli::prompt_to_proceed()?;
@@ -31,7 +33,7 @@ impl Validate {
         if !result.paths.is_empty() {
             let moved = directory.sync_paths()?;
             if !self.quiet {
-                println!("✓ Moved {} files to canonical locations", moved.len());
+                eprintln!("✓ Moved {} files to canonical locations", moved.len());
             }
         }
 
@@ -42,7 +44,7 @@ impl Validate {
             if !updated.is_empty() {
                 directory.flush()?;
                 if !self.quiet {
-                    println!("✓ Updated {} parent HRIDs", updated.len());
+                    eprintln!("✓ Updated {} parent HRIDs", updated.len());
                 }
             }
         }
@@ -53,9 +55,9 @@ impl Validate {
 
 fn preview_fixes(result: &ValidationResult) {
     if !result.paths.is_empty() {
-        println!("Paths ({} files):", result.paths.len());
+        eprintln!("Paths ({} files):", result.paths.len());
         for issue in &result.paths {
-            println!(
+            eprintln!(
                 "  • {} → {}",
                 issue.current_path.display(),
                 issue.expected_path.display()
@@ -65,10 +67,10 @@ fn preview_fixes(result: &ValidationResult) {
 
     let stale_count = result.count_stale_hrids();
     if stale_count > 0 {
-        println!("\nLinks ({stale_count} stale HRIDs):");
+        eprintln!("\nLinks ({stale_count} stale HRIDs):");
         for issue in &result.links {
             if let LinkIssue::StaleHrid { child } = issue {
-                println!("  • {child}");
+                eprintln!("  • {child}");
             }
         }
     }
