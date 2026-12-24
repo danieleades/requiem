@@ -10,7 +10,7 @@ Requirements form a **directed acyclic graph (DAG)**:
 - **Acyclic**: No circular dependencies (requirement A → B → C → A)
 - **Graph**: Nodes (requirements) connected by edges (parent-child links)
 
-*Note: Cycle detection is planned but not yet implemented. Currently, you must avoid cycles manually.*
+Requirements that contain a cycle cannot be loaded. See [Cycle Detection](../advanced/cycles.md).
 
 ## Hierarchical Levels
 
@@ -143,14 +143,12 @@ Finds user requirements not satisfied by any system requirements (coverage gap).
 ```bash
 req link B A
 req link C B
-req link A C  # Creates cycle!
+req link A C  # Refused: would create a cycle
 ```
 
-**Detection** (manual): Trace parent chains to ensure they terminate.
+**Detection**: `req validate` reports cycles introduced by manual edits or merges.
 
 **Prevention**: Enforce strict hierarchy levels (USR → SYS → SWR → TST, never backward).
-
-*Note: Automatic cycle detection is planned.*
 
 ### Orphaned Requirements
 

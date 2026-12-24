@@ -27,7 +27,8 @@ impl Command {
     pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
         use terminal::Colorize;
 
-        let mut directory = Directory::new(root)?;
+        // Cycles are tolerated because removing a link is how to break one
+        let mut directory = Directory::new_allowing_cycles(root)?;
         let digits = directory.config().digits();
 
         // Validate both requirements exist

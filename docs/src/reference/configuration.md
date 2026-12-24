@@ -320,7 +320,7 @@ docs/
 └── README.md      ← Ignored (not a valid HRID)
 ```
 
-No error; `README.md` is silently skipped.
+No error; `README.md` is silently skipped. Files that are evidently meant to be requirements but cannot be parsed are skipped too, but `req validate` reports them.
 
 **Use Cases**:
 

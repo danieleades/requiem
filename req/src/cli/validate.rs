@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use requiem_core::Directory;
+use requiem_core::{storage::LenientLoad, Directory};
 use tracing::instrument;
 
 mod check;
@@ -57,6 +57,13 @@ enum CheckType {
     All,
 }
 
+const ALL_CHECKS: [CheckType; 4] = [
+    CheckType::Structure,
+    CheckType::Paths,
+    CheckType::Links,
+    CheckType::Suspect,
+];
+
 #[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
 enum OutputFormat {
     #[default]
@@ -67,25 +74,28 @@ enum OutputFormat {
 
 #[derive(Debug, Default)]
 struct ValidationResult {
+    total_requirements: usize,
+    structure: Vec<StructureIssue>,
     paths: Vec<PathIssue>,
     links: Vec<LinkIssue>,
     suspect: Vec<SuspectIssue>,
+    /// Why nothing can be repaired automatically, if that is the case.
+    fix_blocker: Option<String>,
 }
 
 impl ValidationResult {
     /// Count the total number of issues across all categories.
     fn count_total_issues(&self) -> usize {
-        self.paths.len() + self.links.len() + self.suspect.len()
+        self.structure.len() + self.paths.len() + self.links.len() + self.suspect.len()
     }
 
     /// Count only the fixable issues (paths + stale HRIDs).
     fn count_fixable_issues(&self) -> usize {
-        self.paths.len()
-            + self
-                .links
-                .iter()
-                .filter(|link| matches!(link, LinkIssue::StaleHrid { .. }))
-                .count()
+        if self.fix_blocker.is_some() {
+            0
+        } else {
+            self.paths.len() + self.count_stale_hrids()
+        }
     }
 
     /// Count unfixable issues (structure + broken refs + cycles + suspect).
@@ -103,6 +113,30 @@ impl ValidationResult {
 }
 
 #[derive(Debug)]
+struct StructureIssue {
+    kind: StructureIssueKind,
+    path: PathBuf,
+    reason: String,
+    guidance: String,
+}
+
+#[derive(Debug)]
+enum StructureIssueKind {
+    InvalidFile,
+    DuplicateUuid {
+        uuid: String,
+        existing_path: PathBuf,
+    },
+    DuplicateHrid {
+        hrid: String,
+        existing_path: PathBuf,
+    },
+    DisallowedKind {
+        hrid: String,
+    },
+}
+
+#[derive(Debug)]
 struct PathIssue {
     hrid: String,
     current_path: PathBuf,
@@ -111,63 +145,98 @@ struct PathIssue {
 
 #[derive(Debug)]
 enum LinkIssue {
-    BrokenReference { child: String, parent_uuid: String },
-    CircularDependency { cycle: Vec<String> },
-    StaleHrid { child: String },
+    BrokenReference {
+        child: String,
+        parent: String,
+        parent_uuid: String,
+    },
+    CircularDependency {
+        cycle: Vec<String>,
+    },
+    StaleHrid {
+        child: String,
+    },
 }
 
 #[derive(Debug)]
 struct SuspectIssue {
     child: String,
     parent: String,
+    stored_fingerprint: String,
+    /// `None` if the parent does not exist.
+    current_fingerprint: Option<String>,
 }
 
 impl Validate {
     #[instrument(level = "debug", skip(self))]
     pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
-        let directory = Directory::new(root)?;
+        let LenientLoad {
+            directory,
+            problems,
+        } = Directory::load_lenient(root)?;
 
         // Determine which checks to run
         let checks = if self.check.is_empty() || self.check.contains(&CheckType::All) {
-            &[
-                CheckType::Structure,
-                CheckType::Paths,
-                CheckType::Links,
-                CheckType::Suspect,
-            ]
+            ALL_CHECKS.as_slice()
         } else {
             self.check.as_slice()
         };
 
         // Run checks and construct result immutably
+        let structure = check::structure(&directory, &problems);
+        let paths = if checks.contains(&CheckType::Paths) {
+            check::paths(&directory)
+        } else {
+            vec![]
+        };
+        // Structural problems matter to repairs and to the other checks even
+        // when they are not themselves being checked.
+        let fix_blocker = check::fix_blocker(&problems, &paths);
+        let structure = if checks.contains(&CheckType::Structure) {
+            structure
+        } else {
+            if !structure.is_empty() && !self.quiet {
+                eprintln!(
+                    "Note: {} structural issues may hide others; run 'req validate --check \
+                     structure'",
+                    structure.len()
+                );
+            }
+            vec![]
+        };
         let result = ValidationResult {
-            paths: if checks.contains(&CheckType::Paths) {
-                check::paths(&directory)
-            } else {
-                vec![]
-            },
+            total_requirements: directory.requirements().count(),
+            structure,
             links: if checks.contains(&CheckType::Links) {
-                check::links(&directory)
+                check::links(&directory, &problems)
             } else {
                 vec![]
             },
             suspect: if checks.contains(&CheckType::Suspect) {
-                check::suspect(&directory)
+                check::suspect(&directory, &problems)
             } else {
                 vec![]
             },
+            paths,
+            fix_blocker,
         };
 
         // Output results
-        match self.output {
-            OutputFormat::Table => self.output_table(&result, &directory),
-            OutputFormat::Json => Self::output_json(&result)?,
-            OutputFormat::Summary => Self::output_summary(&result),
+        if !self.quiet {
+            match self.output {
+                OutputFormat::Table => Self::output_table(&result, checks),
+                OutputFormat::Json => Self::output_json(&result)?,
+                OutputFormat::Summary => Self::output_summary(&result),
+            }
         }
 
         // Handle --fix flag
-        if self.fix && (!result.paths.is_empty() || !result.links.is_empty()) {
-            self.apply_fixes(&result, directory)?;
+        if self.fix {
+            if let Some(blocker) = &result.fix_blocker {
+                eprintln!("Nothing was fixed: {blocker}");
+            } else if result.count_fixable_issues() > 0 {
+                self.apply_fixes(&result, directory)?;
+            }
         }
 
         // Exit with error code if any remaining issues exist

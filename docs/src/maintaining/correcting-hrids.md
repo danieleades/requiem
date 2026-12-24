@@ -315,11 +315,9 @@ Error: Requirement 4bfeb7d5-... is its own parent!
 
 **Scenario**: Requirement A depends on B, B depends on C, C depends on A.
 
-**Current behavior**: `req sync` doesn't detect cycles (cycle detection is planned but not implemented).
+**Current behavior**: `req sync` refuses to run and reports the cycle.
 
-**Impact**: HRIDs will be corrected, but the circular dependency remains undetected.
-
-**Workaround**: Manually audit requirement relationships or use external tools.
+**Resolution**: Remove one of the links with `req unlink <CHILD> <PARENT>`, then run `req sync` again. See [Cycle Detection](../advanced/cycles.md).
 
 ## Integration with Workflows
 

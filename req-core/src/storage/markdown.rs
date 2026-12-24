@@ -22,8 +22,7 @@ use crate::{
 mod content;
 mod frontmatter;
 
-use content::parse_content;
-pub(crate) use content::trim_empty_lines;
+pub(crate) use content::{parse_content, trim_empty_lines};
 use frontmatter::FrontMatter;
 pub use frontmatter::{hrid_as_string, hrid_from_string, Parent};
 

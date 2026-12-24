@@ -7,7 +7,7 @@ This chapter covers advanced features and techniques for requirements management
 Advanced topics include:
 
 - **[Coverage Reports](./advanced/coverage.md)** - Traceability coverage analysis (planned)
-- **[Cycle Detection](./advanced/cycles.md)** - Finding circular dependencies (planned)
+- **[Cycle Detection](./advanced/cycles.md)** - Finding and breaking circular dependencies
 - **[Import and Export](./advanced/import-export.md)** - Interoperability with other tools (planned)
 
 ## Current Capabilities
@@ -19,6 +19,7 @@ Requiem currently provides core functionality:
 - Parent-child relationships with multiple parents
 - Content fingerprinting for change detection
 - Fast parallel loading
+- Cycle detection and repository validation (`req validate`)
 - Integration with MdBook and Sphinx
 
 ## Planned Capabilities
@@ -26,7 +27,6 @@ Requiem currently provides core functionality:
 Future releases will add:
 
 - **Coverage reports**: Analyze requirement traceability
-- **Cycle detection**: Find and report circular dependencies
 - **Review workflows**: Automated review triggering
 - **Import/export**: ReqIF, JSON, CSV formats
 - **Validation rules**: Custom requirement quality checks
@@ -58,17 +58,6 @@ comm -23 \
   <(grep -oh "USR-[0-9]*" SYS-*.md | sort -u)
 ```
 
-### Manual Cycle Detection
-
-Trace requirement chains manually:
-
-```bash
-# Follow parent chain
-grep "uuid:" USR-001.md  # Get UUID
-grep "<uuid>" *.md        # Find children
-# Repeat for each child
-```
-
 ### Export with Scripts
 
 Generate reports in various formats:
@@ -96,5 +85,4 @@ with open("requirements.json", "w") as f:
 Explore planned features:
 
 - **[Coverage Reports](./advanced/coverage.md)** - What coverage analysis will provide
-- **[Cycle Detection](./advanced/cycles.md)** - How cycle detection will work
 - **[Import and Export](./advanced/import-export.md)** - Planned interoperability formats

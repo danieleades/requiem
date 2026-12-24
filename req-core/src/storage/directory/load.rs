@@ -10,9 +10,9 @@ use std::{
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use walkdir::WalkDir;
 
-use super::Directory;
+use super::{integrity, Directory, DisallowedKind, DuplicateRequirement};
 use crate::{
-    domain::{requirement::LoadError, Config, Tree},
+    domain::{requirement::LoadError, Config, Hrid, Tree, TreeInsertError},
     Requirement,
 };
 
@@ -37,6 +37,15 @@ pub enum DirectoryLoadError {
         files: Vec<(PathBuf, String)>,
         /// The list of allowed kinds
         allowed_kinds: Vec<String>,
+    },
+
+    /// The parent links form one or more cycles.
+    ParentCycles {
+        /// Each cycle as a closed path of HRIDs, following child to parent
+        /// links (e.g. `[USR-001, SYS-002, USR-001]`).
+        cycles: Vec<Vec<Hrid>>,
+        /// The number of digits to use when displaying HRIDs.
+        digits: usize,
     },
 
     /// The `.req/config.toml` file exists but could not be read or parsed.
@@ -86,6 +95,17 @@ impl fmt::Display for DirectoryLoadError {
                 }
                 Ok(())
             }
+            Self::ParentCycles { cycles, digits } => {
+                write!(f, "Requirement parent links form a cycle:")?;
+                for cycle in cycles {
+                    write!(f, "\n  {}", integrity::format_cycle(cycle, *digits))?;
+                }
+                write!(
+                    f,
+                    "\nBreak each cycle by removing one of its links with 'req unlink <CHILD> \
+                     <PARENT>'"
+                )
+            }
             Self::InvalidConfig { path, message } => {
                 write!(f, "Failed to load config {}: {}", path.display(), message)
             }
@@ -101,8 +121,12 @@ impl Directory {
     ///
     /// # Errors
     ///
-    /// Returns an error if unrecognised files are found when
-    /// `allow_unrecognised` is false in the configuration.
+    /// Returns an error if:
+    /// - the configuration is invalid or the directory cannot be traversed
+    /// - unrecognised files are found when `allow_unrecognised` is false in the
+    ///   configuration
+    /// - requirements have duplicate UUIDs or HRIDs, or disallowed kinds
+    /// - the parent links form a cycle
     pub fn new(root: PathBuf) -> Result<Self, DirectoryLoadError> {
         Self::new_ignoring(root, &[])
     }
@@ -116,73 +140,158 @@ impl Directory {
     ///
     /// # Errors
     ///
-    /// Returns an error if unrecognised files (other than the ignored ones)
-    /// are found when `allow_unrecognised` is false in the configuration.
+    /// Returns an error in the same cases as [`Self::new`], disregarding the
+    /// ignored files.
     pub fn new_ignoring(root: PathBuf, ignored: &[PathBuf]) -> Result<Self, DirectoryLoadError> {
-        let config = load_config(&root)?;
-        let ignored: HashSet<PathBuf> = ignored.iter().map(|path| lexical_absolute(path)).collect();
-        let md_paths: Vec<PathBuf> = collect_markdown_paths(&root)?
-            .into_iter()
-            .filter(|path| !ignored.contains(&lexical_absolute(path)))
-            .collect();
+        let directory = load(root, ignored)?.into_strict()?;
 
-        let (requirements, unrecognised_paths): (Vec<_>, Vec<_>) = md_paths
-            .par_iter()
-            .map(|path| try_load_requirement(path, &root, &config))
-            .partition(Result::is_ok);
+        let cycles = integrity::normalized_cycles(&directory);
+        if cycles.is_empty() {
+            Ok(directory)
+        } else {
+            Err(DirectoryLoadError::ParentCycles {
+                cycles,
+                digits: directory.config.digits(),
+            })
+        }
+    }
 
-        let requirements: Vec<(Requirement, PathBuf)> =
-            requirements.into_iter().map(Result::unwrap).collect();
-        let unrecognised_paths: Vec<_> = unrecognised_paths
-            .into_iter()
-            .map(Result::unwrap_err)
-            .collect();
+    /// Opens a directory at the given path, accepting cyclic parent links.
+    ///
+    /// Use this only for operations that let users repair a cycle, such as
+    /// removing a link.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error in the same cases as [`Self::new`], except for cycles.
+    pub fn new_allowing_cycles(root: PathBuf) -> Result<Self, DirectoryLoadError> {
+        load(root, &[])?.into_strict()
+    }
+}
 
-        if !config.allow_unrecognised && !unrecognised_paths.is_empty() {
-            return Err(DirectoryLoadError::UnrecognisedFiles(unrecognised_paths));
+/// Everything found while reading a requirements root, before deciding which
+/// problems are fatal.
+pub(super) struct Loaded {
+    /// The requirements that could be stored. Includes disallowed kinds, but
+    /// not unparseable files or duplicates.
+    pub(super) directory: Directory,
+    /// Files that could not be parsed as requirements.
+    pub(super) failures: Vec<(PathBuf, LoadError)>,
+    pub(super) disallowed_kinds: Vec<DisallowedKind>,
+    pub(super) duplicates: Vec<DuplicateRequirement>,
+}
+
+impl Loaded {
+    /// Turn the first kind of problem encountered into an error.
+    fn into_strict(self) -> Result<Directory, DirectoryLoadError> {
+        let Self {
+            directory,
+            failures,
+            disallowed_kinds,
+            duplicates,
+        } = self;
+
+        if !directory.config.allow_unrecognised && !failures.is_empty() {
+            return Err(DirectoryLoadError::UnrecognisedFiles(failures));
         }
 
-        // Check for disallowed kinds if allowed_kinds is configured
-        if !config.allowed_kinds().is_empty() {
-            let disallowed: Vec<(PathBuf, String)> = requirements
-                .iter()
-                .filter(|(req, _path)| !config.is_kind_allowed(req.hrid().kind()))
-                .map(|(req, path)| (path.clone(), req.hrid().kind().to_string()))
-                .collect();
+        if !disallowed_kinds.is_empty() {
+            return Err(DirectoryLoadError::DisallowedKinds {
+                files: disallowed_kinds
+                    .into_iter()
+                    .map(|DisallowedKind { path, hrid }| (path, hrid.kind().to_string()))
+                    .collect(),
+                allowed_kinds: directory.config.allowed_kinds().to_vec(),
+            });
+        }
 
-            if !disallowed.is_empty() {
-                return Err(DirectoryLoadError::DisallowedKinds {
-                    files: disallowed,
-                    allowed_kinds: config.allowed_kinds().to_vec(),
+        if let Some(DuplicateRequirement { path, error, .. }) = duplicates.into_iter().next() {
+            return Err(DirectoryLoadError::Duplicate { error, path });
+        }
+
+        Ok(directory)
+    }
+}
+
+/// Read every requirement below the root, collecting problems with individual
+/// files rather than failing on them.
+pub(super) fn load(root: PathBuf, ignored: &[PathBuf]) -> Result<Loaded, DirectoryLoadError> {
+    let config = load_config(&root)?;
+    let ignored: HashSet<PathBuf> = ignored.iter().map(|path| lexical_absolute(path)).collect();
+    let md_paths: Vec<PathBuf> = collect_markdown_paths(&root)?
+        .into_iter()
+        .filter(|path| !ignored.contains(&lexical_absolute(path)))
+        .collect();
+
+    let results: Vec<_> = md_paths
+        .par_iter()
+        .map(|path| try_load_requirement(path, &root, &config))
+        .collect();
+
+    let mut requirements = Vec::with_capacity(results.len());
+    let mut failures = Vec::new();
+    for result in results {
+        match result {
+            Ok(requirement) => requirements.push(requirement),
+            Err(failure) => failures.push(failure),
+        }
+    }
+
+    // Any kind is allowed unless allowed_kinds is configured
+    let disallowed_kinds = if config.allowed_kinds().is_empty() {
+        Vec::new()
+    } else {
+        requirements
+            .iter()
+            .filter(|(req, _path)| !config.is_kind_allowed(req.hrid().kind()))
+            .map(|(req, path)| DisallowedKind {
+                path: path.clone(),
+                hrid: req.hrid().clone(),
+            })
+            .collect()
+    };
+
+    let mut tree = Tree::with_capacity(requirements.len());
+    let mut paths: HashMap<_, PathBuf> = HashMap::with_capacity(requirements.len());
+    let mut duplicates = Vec::new();
+    for (req, path) in requirements {
+        let uuid = req.uuid();
+        match tree.insert(req) {
+            Ok(()) => {
+                paths.insert(uuid, path);
+            }
+            Err(error) => {
+                let existing_uuid = match &error {
+                    TreeInsertError::DuplicateUuid { uuid } => uuid,
+                    TreeInsertError::DuplicateHrid { existing_uuid, .. } => existing_uuid,
+                };
+                duplicates.push(DuplicateRequirement {
+                    // Everything in the tree has a recorded path.
+                    existing_path: paths[existing_uuid].clone(),
+                    path,
+                    error,
                 });
             }
         }
+    }
 
-        let mut tree = Tree::with_capacity(requirements.len());
-        let mut paths = HashMap::with_capacity(requirements.len());
-        for (req, path) in requirements {
-            let uuid = req.uuid();
-            tree.insert(req)
-                .map_err(|error| DirectoryLoadError::Duplicate {
-                    error,
-                    path: path.clone(),
-                })?;
-            paths.insert(uuid, path);
-        }
+    // Note: No need to rebuild edges - DiGraphMap::add_edge() automatically
+    // creates nodes if they don't exist, so edges are created correctly
+    // even when children are inserted before their parents.
 
-        // Note: No need to rebuild edges - DiGraphMap::add_edge() automatically
-        // creates nodes if they don't exist, so edges are created correctly
-        // even when children are inserted before their parents.
-
-        Ok(Self {
+    Ok(Loaded {
+        directory: Directory {
             root,
             tree,
             config,
             dirty: HashSet::new(),
             paths,
             deletions: HashSet::new(),
-        })
-    }
+        },
+        failures,
+        disallowed_kinds,
+        duplicates,
+    })
 }
 
 /// Load `.req/config.toml` from the root, if present.
@@ -226,7 +335,9 @@ fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadE
     }
 
     let mut paths = Vec::new();
-    for entry in WalkDir::new(root) {
+    // Sorted so that which file counts as the duplicate, and the order problems
+    // are reported in, do not depend on the filesystem.
+    for entry in WalkDir::new(root).sort_by_file_name() {
         // Traversal errors (unreadable directories, dangling links) must
         // surface: silently skipping them would make requirements vanish.
         let entry = entry?;
@@ -286,7 +397,6 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{super::setup_temp_directory, *};
-    use crate::domain::Hrid;
 
     #[test]
     fn load_all_reads_all_saved_requirements() {

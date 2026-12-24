@@ -33,9 +33,9 @@ Requiem is in **early development** and not yet ready for production use. Curren
 - ✅ Content fingerprinting for change detection
 - ✅ Integration with MdBook and Sphinx
 - ✅ Parallel loading for performance
+- ✅ Detect cycles in requirement graphs
 
 **Planned:**
-- 🚧 Detect cycles in requirement graphs
 - 🚧 Trigger reviews when dependent requirements change
 - 🚧 Generate coverage reports (requirement → implementation → test)
 - 🚧 Import and export in standard formats
