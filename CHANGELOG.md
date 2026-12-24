@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `req list` sorts by number, so `USR-999` comes before `USR-1000`
+- `req list --view tree` includes requirements whose parents are all missing
+- Logs are written to stderr, so they no longer mix with output or make `req -vv list` hang
 - Rewriting a file keeps frontmatter fields that Requiem doesn't recognise, instead of deleting them; a duplicated field is now an error
 - An indented `---` inside a multi-line frontmatter value no longer ends the frontmatter
 - `req delete --cascade` deletes requirements that have children, instead of failing
