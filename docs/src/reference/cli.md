@@ -83,7 +83,7 @@ Lists suspect links (fingerprint drift or missing parents). Exits `2` when suspe
 Exit codes with `--accept`:
 
 - `0`: the links were accepted, or there was nothing to accept
-- `2`: matching links remain suspect because their parent requirement is missing
+- `2`: matching links remain suspect, because their parent requirement is missing or `--dry-run` was given
 - `64`: no link exists between the given child and parent, or neither `--all` nor both of `--child` and `--parent` were given
 - `130`: cancelled at the prompt
 
