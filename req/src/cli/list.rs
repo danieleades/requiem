@@ -176,7 +176,7 @@ impl List {
             return Ok(());
         }
         if self.view != View::Tree {
-            apply_sort(&mut rows, &entries, self.sort, digits);
+            apply_sort(&mut rows, &entries, self.sort);
         }
 
         let limit = match self.limit {

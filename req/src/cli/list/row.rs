@@ -58,8 +58,8 @@ pub(super) fn produce_direction_rows(
 }
 
 /// Rows for the tree view, parents before their children. Each requirement is
-/// shown once. Without targets, the tree starts from requirements that have no
-/// parents.
+/// shown once. Without targets, the tree starts from requirements whose
+/// parents, if any, don't exist.
 pub(super) fn produce_tree_rows(
     entries: &Entries,
     filters: &Filters,
@@ -68,7 +68,7 @@ pub(super) fn produce_tree_rows(
 ) -> Vec<Row> {
     let roots: Vec<usize> = if targets.is_empty() {
         (0..entries.len())
-            .filter(|&index| entries[index].parents.is_empty())
+            .filter(|&index| entries.related(index, Direction::Up).next().is_none())
             .collect()
     } else {
         targets.to_vec()
@@ -162,9 +162,7 @@ fn traverse(entries: &Entries, targets: &[usize], direction: Direction, limit: u
     rows
 }
 
-pub(super) fn apply_sort(rows: &mut [Row], entries: &Entries, field: SortField, digits: usize) {
-    let hrid = |row: &Row| entries[row.index].hrid.display(digits).to_string();
-
+pub(super) fn apply_sort(rows: &mut [Row], entries: &Entries, field: SortField) {
     rows.sort_by(|a, b| {
         let (entry_a, entry_b) = (&entries[a.index], &entries[b.index]);
         match field {
@@ -173,7 +171,7 @@ pub(super) fn apply_sort(rows: &mut [Row], entries: &Entries, field: SortField, 
             SortField::Title => entry_a.title.cmp(&entry_b.title),
             SortField::Created => entry_a.created.cmp(&entry_b.created),
         }
-        .then_with(|| hrid(a).cmp(&hrid(b)))
+        .then_with(|| entry_a.hrid.cmp(&entry_b.hrid))
         .then_with(|| a.depth.cmp(&b.depth))
     });
 }
@@ -308,7 +306,7 @@ mod tests {
         ] {
             let mut rows =
                 produce_base_rows(&entries, &no_filters(), &[SIBLING, LEAF, CHILD, ROOT]);
-            apply_sort(&mut rows, &entries, field, 3);
+            apply_sort(&mut rows, &entries, field);
             let order: Vec<_> = rows.iter().map(|row| row.index).collect();
             assert_eq!(order, expected, "{field:?}");
         }

@@ -76,7 +76,9 @@ impl Cli {
 
         let filter = tracing_subscriber::EnvFilter::from_default_env().add_directive(level.into());
 
+        // Keep stdout parseable, and usable while a command has it locked.
         let fmt_layer = tracing_subscriber::fmt::layer()
+            .with_writer(io::stderr)
             //.pretty()
             .with_target(false)
             .with_thread_names(false)
