@@ -28,7 +28,7 @@ Within each namespace, requirements follow a hierarchy of kinds:
 - **USR** (User Requirements): **what** users need from the tool, e.g. [CORE-USR-001: Plain Text Storage](./requirements/CORE/USR/001.md)
 - **SYS** (System Requirements): **how** the system meets user needs, e.g. [CORE-SYS-001: Markdown File Format with YAML Frontmatter](./requirements/CORE/SYS/001.md)
 - **SPC** (Specifications): detailed design for features that need it, e.g. [CLI-SPC-002: Requirement Listing CLI Experience](./requirements/CLI/SPC/002.md)
-- **DFT** (Defects): recorded deviations between requirements and implementation, e.g. [CORE-DFT-016: MdBook navigation drift](./requirements/CORE/DFT/016.md)
+- **DFT** (Defects): recorded deviations between requirements and implementation, e.g. [CLI-DFT-011: Graph visualization command missing](./requirements/CLI/DFT/011.md)
 
 Every requirement is browsable from the sidebar, grouped by namespace and kind. That navigation is **generated** from the requirements themselves with `req export summary`, so it never drifts from the actual set of files - see [Using with MdBook](./integration/mdbook.md).
 
