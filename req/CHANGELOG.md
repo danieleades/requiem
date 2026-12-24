@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0](https://github.com/danieleades/requiem/compare/requirements-manager-v0.1.1...requirements-manager-v0.2.0) - 2026-12-24
+
+### Added
+
+- [**breaking**] recognise requirements by their _version field ([#242](https://github.com/danieleades/requiem/pull/242))
+- show the depth limit in the `req list` header ([#235](https://github.com/danieleades/requiem/pull/235))
+- complete HRIDs behind an unstable feature ([#227](https://github.com/danieleades/requiem/pull/227))
+- generate shell completions ([#105](https://github.com/danieleades/requiem/pull/105))
+- add --dry-run to req review --accept ([#226](https://github.com/danieleades/requiem/pull/226))
+- show changes since the latest commit in req status ([#190](https://github.com/danieleades/requiem/pull/190))
+- check file structure in validate and reject parent cycles on load ([#191](https://github.com/danieleades/requiem/pull/191))
+- improve Sphinx/mdBook integration ([#152](https://github.com/danieleades/requiem/pull/152))
+- implement lowercase namespace support (CORE-DFT-014) ([#102](https://github.com/danieleades/requiem/pull/102))
+- add 'kind' metadata ([#72](https://github.com/danieleades/requiem/pull/72))
+- add model context protocol server ([#71](https://github.com/danieleades/requiem/pull/71))
+
+### Fixed
+
+- list requirements in order, without omissions or hangs ([#246](https://github.com/danieleades/requiem/pull/246))
+- refuse kind changes that disallow kinds in use
+- refuse invalid kinds in init, kind add and the MCP server
+- keep the namespace's case in req create
+- accept allow_unrecognised in config set
+- name unknown requirements by HRID in link errors
+- refuse moves to paths that would not be loaded ([#232](https://github.com/danieleades/requiem/pull/232))
+- [**breaking**] keep unrecognised frontmatter fields when rewriting files ([#231](https://github.com/danieleades/requiem/pull/231))
+- make delete --cascade work on requirements with children ([#220](https://github.com/danieleades/requiem/pull/220))
+- *(deps)* update rust crate toml to v1 ([#209](https://github.com/danieleades/requiem/pull/209))
+- never overwrite existing files when creating or moving requirements ([#213](https://github.com/danieleades/requiem/pull/213))
+- accept only the suspect links matching the filters ([#188](https://github.com/danieleades/requiem/pull/188))
+- harden storage durability and correct CLI/domain defects ([#146](https://github.com/danieleades/requiem/pull/146))
+- diagnose paths exits with error on mismatches ([#108](https://github.com/danieleades/requiem/pull/108))
+- correct misleading cli docs in 'review' command ([#106](https://github.com/danieleades/requiem/pull/106))
+- address CLI defects ([#101](https://github.com/danieleades/requiem/pull/101))
+
+### Other
+
+- delete outdated pages and correct the rest ([#237](https://github.com/danieleades/requiem/pull/237))
+- specify that move and rename always update children ([#233](https://github.com/danieleades/requiem/pull/233))
+- [**breaking**] remove req diagnose ([#240](https://github.com/danieleades/requiem/pull/240))
+- [**breaking**] remove the change column from req status ([#239](https://github.com/danieleades/requiem/pull/239))
+- format with the 2024 style edition ([#230](https://github.com/danieleades/requiem/pull/230))
+- declare shared dependencies once for the workspace ([#225](https://github.com/danieleades/requiem/pull/225))
+- *(list)* simplify the pipeline and test its output ([#219](https://github.com/danieleades/requiem/pull/219))
+- share end-to-end helpers and cover untested commands ([#222](https://github.com/danieleades/requiem/pull/222))
+- *(deps)* update rust crate uuid to v1.30.0 ([#207](https://github.com/danieleades/requiem/pull/207))
+- pin nightly for lints and fix failing checks ([#185](https://github.com/danieleades/requiem/pull/185))
+- split god modules into focused submodules ([#148](https://github.com/danieleades/requiem/pull/148))
+- *(deps)* bump criterion from 0.7.0 to 0.8.2
+- *(deps)* bump borsh from 1.5.7 to 1.6.0 ([#97](https://github.com/danieleades/requiem/pull/97))
+- *(cli)* add cycle detection ([#100](https://github.com/danieleades/requiem/pull/100))
