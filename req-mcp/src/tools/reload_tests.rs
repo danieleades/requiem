@@ -250,8 +250,8 @@ async fn every_read_tool_flags_stale_data() {
 }
 
 #[tokio::test]
-async fn half_written_file_is_not_a_deletion_when_unrecognised_files_are_allowed() {
-    let f = Fixture::with_config("_version = \"1\"\nallow_unrecognised = true\n");
+async fn truncated_file_is_not_a_deletion() {
+    let f = Fixture::new();
     fs::write(f.path("notes.md"), "not a requirement").unwrap();
     assert!(
         data(&f.get("USR-001").await.unwrap())
@@ -259,7 +259,7 @@ async fn half_written_file_is_not_a_deletion_when_unrecognised_files_are_allowed
             .is_none()
     );
 
-    fs::write(f.path("SYS-001.md"), BROKEN).unwrap();
+    fs::write(f.path("SYS-001.md"), "").unwrap();
     let result = f.get("USR-001").await.unwrap();
     assert_eq!(data(&result)["children"], json!(["SYS-001"]));
     assert!(data(&result)["stale"]["reason"].is_string());
@@ -267,7 +267,7 @@ async fn half_written_file_is_not_a_deletion_when_unrecognised_files_are_allowed
         .create(json!({ "kind": "SYS", "title": "T", "body": "B" }))
         .await;
     assert!(created.is_err());
-    assert_eq!(f.read("SYS-001.md"), BROKEN);
+    assert_eq!(f.read("SYS-001.md"), "");
 
     // Actually deleting it is a normal change.
     fs::remove_file(f.path("SYS-001.md")).unwrap();
@@ -278,7 +278,7 @@ async fn half_written_file_is_not_a_deletion_when_unrecognised_files_are_allowed
 
 #[tokio::test]
 async fn create_does_not_overwrite_a_file_that_was_never_readable() {
-    let f = Fixture::with_config("_version = \"1\"\nallow_unrecognised = true\n");
+    let f = Fixture::new();
     fs::write(f.path("USR-002.md"), BROKEN).unwrap();
 
     // Either failing or using another ID would be fine.

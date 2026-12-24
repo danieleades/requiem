@@ -6,5 +6,4 @@ allowed_kinds = [
     { kind = "SPC", description = "Specifications provide detailed design and implementation details. Used sparingly, for features requiring UX/UI design or detailed architecture or other design documentation." },
 ]
 digits = 3
-allow_unrecognised = true
 subfolders_are_namespaces = true

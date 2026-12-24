@@ -416,7 +416,7 @@ Email validation ensures...
 
 ### Error Handling
 
-An invalid file stops every command that loads requirements, except `req validate`, unless `allow_unrecognised` is set. The error gives the file and the reason:
+A markdown file without a `_version` in its frontmatter is not a requirement, and is skipped. Any other invalid file stops every command that loads requirements, except `req validate`. The error gives the file and the reason:
 ```
 Error: Failed to load requirements:
   ./USR-020.md (invalid YAML frontmatter: missing field `uuid`)
@@ -502,7 +502,6 @@ Requirement text here.
 ### Configuration-Based Validation
 
 - HRID KIND in `allowed_kinds` (if configured)
-- File follows naming convention (if `allow_unrecognised = false`)
 
 ## Canonical Example
 

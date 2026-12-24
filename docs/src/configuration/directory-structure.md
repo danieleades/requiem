@@ -47,4 +47,6 @@ HRIDs and links do not change.
 
 ## Other markdown files
 
-By default, a markdown file that is not a valid requirement is an error. To keep requirements in the same directory as other documentation, set `allow_unrecognised = true` in `.req/config.toml`.
+Requirements can share a directory with other documentation. A markdown file is a requirement if its frontmatter has a `_version` field. Other markdown files are skipped.
+
+A file with a `_version` that is not a valid requirement is an error, so a broken requirement is never skipped by mistake.

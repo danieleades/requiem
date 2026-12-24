@@ -122,7 +122,7 @@ mod hrids {
     #[test]
     fn unloadable_repository_has_no_hrids() {
         let tmp = store();
-        write(&tmp, "broken.md", "not a requirement");
+        write(&tmp, "broken.md", "---\n_version: '1'\n---\n");
         assert_code(&req(tmp.path(), &["list"]), 1);
         assert_eq!(complete(tmp.path(), &["show", "U"]), [""; 0]);
     }

@@ -38,7 +38,7 @@ If the files can't be loaded, for example because one is half-written or invalid
 
 Both recover on the next call once the files are valid. The server won't start if the files are invalid at launch.
 
-With `allow_unrecognised = true`, a file that held a requirement but no longer parses counts as invalid, not as deleted. If you meant to turn it into an ordinary page, restart the server.
+A file that held a requirement but no longer has a `_version` also counts as invalid, not as deleted. If you meant to turn it into an ordinary page, restart the server.
 
 Nothing locks the files themselves, so an edit saved in the brief moment while a mutating tool is running can still be overwritten.
 

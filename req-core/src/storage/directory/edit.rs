@@ -1298,10 +1298,9 @@ mod tests {
         }
     }
 
-    /// A directory where `USR-001.md` exists but was skipped on load because
-    /// it could not be parsed.
+    /// A directory where `USR-001.md` exists but is not a requirement.
     fn setup_with_skipped_file() -> (tempfile::TempDir, Directory, PathBuf) {
-        let (tmp, _) = setup_directory_with_config("allow_unrecognised = true");
+        let (tmp, _) = setup_directory_with_config("");
         let skipped = tmp.path().join("USR-001.md");
         std::fs::write(&skipped, "not a requirement").unwrap();
         let dir = Directory::new(tmp.path().to_path_buf()).unwrap();

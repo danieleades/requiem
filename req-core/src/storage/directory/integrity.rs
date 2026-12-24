@@ -9,10 +9,7 @@ use std::{collections::HashSet, path::PathBuf};
 use uuid::Uuid;
 
 use super::{Directory, DirectoryLoadError, load};
-use crate::{
-    domain::{Hrid, TreeInsertError, requirement::LoadError},
-    storage::{hrid_from_path, markdown::parse_content},
-};
+use crate::domain::{Hrid, TreeInsertError, requirement::LoadError};
 
 /// A directory opened despite structural problems.
 pub struct LenientLoad {
@@ -104,10 +101,6 @@ impl Directory {
     /// Opens a directory at the given path, collecting structural problems
     /// instead of failing on them.
     ///
-    /// When `allow_unrecognised` is true in the configuration, a file that
-    /// cannot be parsed is only a problem if it is evidently meant to be a
-    /// requirement; other markdown files are skipped.
-    ///
     /// # Errors
     ///
     /// Returns an error if the configuration is invalid or the directory cannot
@@ -115,26 +108,10 @@ impl Directory {
     pub fn load_lenient(root: PathBuf) -> Result<LenientLoad, DirectoryLoadError> {
         let load::Loaded {
             directory,
-            failures,
+            unparseable,
             disallowed_kinds,
             duplicates,
-        } = load::load(root, &[])?;
-
-        let unparseable = failures
-            .into_iter()
-            .filter_map(|(path, error)| {
-                let (is_requirement, uuid) = std::fs::read(&path).map_or_else(
-                    // Without the content, the path is the only evidence.
-                    |_| {
-                        let hrid = hrid_from_path(&path, &directory.root, &directory.config);
-                        (hrid.is_ok(), None)
-                    },
-                    |bytes| inspect(&String::from_utf8_lossy(&bytes)),
-                );
-                (is_requirement || !directory.config.allow_unrecognised)
-                    .then_some(UnparseableFile { path, error, uuid })
-            })
-            .collect();
+        } = load::load(root)?;
 
         let problems = LoadProblems {
             unparseable,
@@ -148,57 +125,6 @@ impl Directory {
             problems,
         })
     }
-}
-
-/// Decide whether unparseable markdown is evidently meant to be a requirement,
-/// and recover its UUID if possible.
-///
-/// This works on raw lines because the YAML itself may be broken. `created`,
-/// `tags` and `parents` are also common in the frontmatter of other tools, so
-/// they only count together with an HRID in the first heading.
-fn inspect(content: &str) -> (bool, Option<Uuid>) {
-    fn value_of<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-        line.strip_prefix(key)?.trim_start().strip_prefix(':')
-    }
-    let identifies = |line: &str| {
-        ["_version", "uuid"]
-            .iter()
-            .any(|k| value_of(line, k).is_some())
-    };
-
-    let mut lines = content
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .skip_while(|line| line.trim().is_empty())
-        .peekable();
-
-    match lines.peek() {
-        Some(line) if line.trim() == "---" => {
-            lines.next();
-        }
-        // The opening delimiter is missing.
-        Some(line) if identifies(line) => {}
-        _ => return (false, None),
-    }
-
-    let frontmatter: Vec<&str> = lines
-        .by_ref()
-        .take_while(|line| line.trim() != "---")
-        .collect();
-
-    let uuid = frontmatter
-        .iter()
-        .find_map(|line| value_of(line, "uuid"))
-        .and_then(|value| value.trim().trim_matches(['\'', '"']).parse().ok());
-
-    let is_requirement = frontmatter.iter().any(|line| identifies(line))
-        || (frontmatter.iter().any(|line| {
-            ["created", "parents"]
-                .iter()
-                .any(|k| value_of(line, k).is_some())
-        }) && parse_content(&lines.collect::<Vec<_>>().join("\n")).is_ok());
-
-    (is_requirement, uuid)
 }
 
 /// Detect cycles in the parent links, in a stable order: each starts at its
@@ -401,46 +327,11 @@ mod tests {
     }
 
     #[test]
-    fn unrecognised_markdown_is_a_problem_only_when_disallowed() {
-        for (config, expected) in [("allow_unrecognised = true\n", 0), ("", 1)] {
-            let tmp = store(config);
-            write(&tmp, "README.md", "# Read me\n");
-            assert_eq!(load(&tmp).problems.unparseable.len(), expected, "{config}");
-        }
-    }
-
-    #[test]
     fn invalid_config_is_still_fatal() {
         let tmp = store("not toml [[[");
         assert!(matches!(
             Directory::load_lenient(tmp.path().to_path_buf()),
             Err(DirectoryLoadError::InvalidConfig { .. })
         ));
-    }
-
-    #[test]
-    fn inspect_distinguishes_requirements_from_other_markdown() {
-        for content in [
-            "---\nuuid: nonsense\n---\n# USR-001\n",
-            "---\n_version: '1'\n  bad: [indent\n# USR-001 never closed\n",
-            "\n\u{20}\n---\n_version: '1'\n---\n",
-            "\u{feff}---\n_version: '1'\n---\n",
-            "_version: '1'\nuuid: x\n---\n# USR-001 no opening delimiter\n",
-            "---\ncreated: 2025-01-01T00:00:00Z\n---\n\n# USR-001 no uuid or version\n",
-        ] {
-            assert!(inspect(content).0, "{content}");
-        }
-
-        for content in [
-            "",
-            "# README\n",
-            "# USR-001 mentioned in passing\n",
-            "---\ntitle: Post\ncreated: 2025-01-01\n---\n# Hello\n",
-            "---\ntitle: Post\n---\n# ISO-9001 certification\n",
-            "# File format\n\n```\n---\nuuid: x\n---\n```\n",
-            "---\ntitle: Post\n---\nuuid: in the body\n",
-        ] {
-            assert!(!inspect(content).0, "{content}");
-        }
     }
 }

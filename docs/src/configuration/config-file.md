@@ -43,9 +43,6 @@ allowed_kinds = ["USR", "SYS", "SWR", "TST"]
 
 # Number of digits in HRID numbering
 digits = 3
-
-# Allow non-requirement markdown files
-allow_unrecognised = false
 ```
 
 ## Configuration Options
@@ -174,61 +171,6 @@ digits = 4
 # Requirements display as USR-0001, USR-0002, etc.
 ```
 
-### `allow_unrecognised` (optional)
-
-```toml
-allow_unrecognised = false
-```
-
-**Type**: Boolean
-
-**Default**: `false`
-
-**Purpose**: Controls whether markdown files that are not valid requirements are allowed in the requirements directory.
-
-**Behavior**:
-
-**`false` (default - strict mode)**:
-- Any `.md` file that is not a valid requirement causes an error during loading
-- Ensures clean, requirements-only directory
-
-**`true` (permissive mode)**:
-- Files that are not valid requirements are ignored
-- Useful when requirements live alongside other documentation
-
-**When to use `true`**:
-
-**Integration with documentation tools**:
-```
-docs/
-├── .req/config.toml     ← allow_unrecognised = true
-├── introduction.md      ← Ignored
-├── architecture.md      ← Ignored
-├── USR-001.md          ← Loaded as requirement
-└── USR-002.md          ← Loaded as requirement
-```
-
-**Mixed content repositories**:
-```
-project-docs/
-├── README.md           ← Ignored
-├── CHANGELOG.md        ← Ignored
-├── requirements/
-│   ├── USR-001.md      ← Loaded
-│   └── SYS-001.md      ← Loaded
-```
-
-**When to use `false` (default)**:
-- Dedicated requirements directory
-- Strict separation between requirements and other docs
-
-**Error example with `allow_unrecognised = false`**:
-```bash
-$ req status
-Error: Failed to load requirements:
-  ./README.md (failed to read file: Expected frontmatter starting with '---')
-```
-
 ## Configuration Strategy
 
 ### Start Simple
@@ -247,7 +189,6 @@ Add constraints as your project matures.
 ```toml
 _version = "1"
 digits = 3
-allow_unrecognised = false
 ```
 
 **Large project (> 1000 requirements)**:
@@ -255,15 +196,6 @@ allow_unrecognised = false
 _version = "1"
 allowed_kinds = ["USR", "SYS", "SWR", "HWR", "TST", "DOC"]
 digits = 4
-allow_unrecognised = false
-```
-
-**Integrated documentation project**:
-```toml
-_version = "1"
-allowed_kinds = ["USR", "SYS"]
-digits = 3
-allow_unrecognised = true  # Mixed with other docs
 ```
 
 ## Validation
@@ -286,9 +218,6 @@ allowed_kinds = ["URQT", "SRQT", "SWRQT", "HWRQT", "TRQT"]
 
 # Large project
 digits = 4
-
-# Strict validation
-allow_unrecognised = false
 ```
 
 ### Agile Software Project
@@ -301,9 +230,6 @@ allowed_kinds = ["USR", "SYS", "TST"]
 
 # Small/medium project
 digits = 3
-
-# Strict validation
-allow_unrecognised = false
 ```
 
 ## Troubleshooting
@@ -331,8 +257,7 @@ Use a TOML validator or linter if needed.
 
 **Solution**:
 1. Check `allowed_kinds` - ensure the kinds you're using are listed
-2. Check `allow_unrecognised` - set to `true` if mixing requirements with other docs
-3. Check requirement files for YAML formatting errors or missing required fields
+2. Check requirement files for YAML formatting errors or missing required fields
 
 ## Next Steps
 

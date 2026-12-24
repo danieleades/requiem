@@ -4,15 +4,13 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
     fmt,
-    fs::File,
-    io::{self, BufReader},
     path::{Path, PathBuf},
 };
 
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use walkdir::WalkDir;
 
-use super::{Directory, DisallowedKind, DuplicateRequirement, integrity};
+use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
 use crate::{
     Requirement,
     domain::{Config, Hrid, Tree, TreeInsertError, requirement::LoadError},
@@ -22,9 +20,8 @@ use crate::{
 /// Error type for directory loading operations.
 #[derive(Debug, thiserror::Error)]
 pub enum DirectoryLoadError {
-    /// One or more files in the directory could not be recognized as valid
-    /// requirements.
-    UnrecognisedFiles(Vec<(PathBuf, LoadError)>),
+    /// One or more requirement files could not be parsed.
+    UnparseableFiles(Vec<UnparseableFile>),
 
     /// A requirement has a duplicate UUID or HRID.
     Duplicate {
@@ -66,9 +63,9 @@ pub enum DirectoryLoadError {
 impl fmt::Display for DirectoryLoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnrecognisedFiles(files) => {
+            Self::UnparseableFiles(files) => {
                 write!(f, "Failed to load requirements:")?;
-                for (i, (path, error)) in files.iter().enumerate() {
+                for (i, UnparseableFile { path, error, .. }) in files.iter().enumerate() {
                     if i > 0 {
                         write!(f, ",")?;
                     }
@@ -126,27 +123,11 @@ impl Directory {
     ///
     /// Returns an error if:
     /// - the configuration is invalid or the directory cannot be traversed
-    /// - unrecognised files are found when `allow_unrecognised` is false in the
-    ///   configuration
+    /// - a requirement file cannot be read or parsed
     /// - requirements have duplicate UUIDs or HRIDs, or disallowed kinds
     /// - the parent links form a cycle
     pub fn new(root: PathBuf) -> Result<Self, DirectoryLoadError> {
-        Self::new_ignoring(root, &[])
-    }
-
-    /// Opens a directory at the given path, treating the given files as if
-    /// they did not exist.
-    ///
-    /// This allows known non-requirement files kept inside the requirements
-    /// root (such as an mdBook `SUMMARY.md`) to be skipped even when
-    /// `allow_unrecognised` is false in the configuration.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error in the same cases as [`Self::new`], disregarding the
-    /// ignored files.
-    pub fn new_ignoring(root: PathBuf, ignored: &[PathBuf]) -> Result<Self, DirectoryLoadError> {
-        let directory = load(root, ignored)?.into_strict()?;
+        let directory = load(root)?.into_strict()?;
 
         let cycles = integrity::normalized_cycles(&directory);
         if cycles.is_empty() {
@@ -168,7 +149,7 @@ impl Directory {
     ///
     /// Returns an error in the same cases as [`Self::new`], except for cycles.
     pub fn new_allowing_cycles(root: PathBuf) -> Result<Self, DirectoryLoadError> {
-        load(root, &[])?.into_strict()
+        load(root)?.into_strict()
     }
 }
 
@@ -178,8 +159,7 @@ pub(super) struct Loaded {
     /// The requirements that could be stored. Includes disallowed kinds, but
     /// not unparseable files or duplicates.
     pub(super) directory: Directory,
-    /// Files that could not be parsed as requirements.
-    pub(super) failures: Vec<(PathBuf, LoadError)>,
+    pub(super) unparseable: Vec<UnparseableFile>,
     pub(super) disallowed_kinds: Vec<DisallowedKind>,
     pub(super) duplicates: Vec<DuplicateRequirement>,
 }
@@ -189,13 +169,13 @@ impl Loaded {
     fn into_strict(self) -> Result<Directory, DirectoryLoadError> {
         let Self {
             directory,
-            failures,
+            unparseable,
             disallowed_kinds,
             duplicates,
         } = self;
 
-        if !directory.config.allow_unrecognised && !failures.is_empty() {
-            return Err(DirectoryLoadError::UnrecognisedFiles(failures));
+        if !unparseable.is_empty() {
+            return Err(DirectoryLoadError::UnparseableFiles(unparseable));
         }
 
         if !disallowed_kinds.is_empty() {
@@ -218,25 +198,19 @@ impl Loaded {
 
 /// Read every requirement below the root, collecting problems with individual
 /// files rather than failing on them.
-pub(super) fn load(root: PathBuf, ignored: &[PathBuf]) -> Result<Loaded, DirectoryLoadError> {
+pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
     let config = load_config(&root)?;
-    let ignored: HashSet<PathBuf> = ignored.iter().map(|path| lexical_absolute(path)).collect();
-    let md_paths: Vec<PathBuf> = collect_markdown_paths(&root)?
-        .into_iter()
-        .filter(|path| !ignored.contains(&lexical_absolute(path)))
-        .collect();
-
-    let results: Vec<_> = md_paths
+    let results: Vec<_> = collect_markdown_paths(&root)?
         .par_iter()
         .map(|path| load_requirement(path))
         .collect();
 
     let mut requirements = Vec::with_capacity(results.len());
-    let mut failures = Vec::new();
+    let mut unparseable = Vec::new();
     for result in results {
         match result {
-            Ok(requirement) => requirements.push(requirement),
-            Err(failure) => failures.push(failure),
+            Ok(requirement) => requirements.extend(requirement),
+            Err(file) => unparseable.push(file),
         }
     }
 
@@ -291,7 +265,7 @@ pub(super) fn load(root: PathBuf, ignored: &[PathBuf]) -> Result<Loaded, Directo
             paths,
             deletions: HashSet::new(),
         },
-        failures,
+        unparseable,
         disallowed_kinds,
         duplicates,
     })
@@ -356,24 +330,55 @@ fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadE
     Ok(paths)
 }
 
-fn load_requirement(path: &Path) -> Result<(Requirement, PathBuf), (PathBuf, LoadError)> {
-    let read = || -> Result<Requirement, LoadError> {
-        let file = File::open(path).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => LoadError::NotFound,
-            _ => LoadError::Io(error),
-        })?;
-        Ok(MarkdownRequirement::read(&mut BufReader::new(file))?.try_into()?)
+/// Load the requirement in a file, or `None` if it is another kind of markdown.
+fn load_requirement(path: &Path) -> Result<Option<(Requirement, PathBuf)>, UnparseableFile> {
+    let unparseable = |error, uuid| UnparseableFile {
+        path: path.to_path_buf(),
+        error,
+        uuid,
     };
-    match read() {
-        Ok(requirement) => Ok((requirement, path.to_path_buf())),
-        Err(error) => {
-            tracing::debug!(
-                "Failed to load requirement from {}: {error:?}",
-                path.display()
-            );
-            Err((path.to_path_buf(), error))
-        }
+
+    let bytes = std::fs::read(path).map_err(|error| unparseable(error.into(), None))?;
+    let parse = || -> Result<Requirement, LoadError> {
+        Ok(MarkdownRequirement::read(&mut bytes.as_slice())?.try_into()?)
+    };
+    let error = match parse() {
+        Ok(requirement) => return Ok(Some((requirement, path.to_path_buf()))),
+        Err(error) => error,
+    };
+
+    let content = String::from_utf8_lossy(&bytes);
+    let frontmatter = raw_frontmatter(&content);
+    let field = |key| {
+        frontmatter
+            .iter()
+            .find_map(|line| line.strip_prefix(key)?.trim_start().strip_prefix(':'))
+    };
+    if field("_version").is_none() {
+        tracing::debug!("Skipping {}: not a requirement", path.display());
+        return Ok(None);
     }
+    let uuid = field("uuid").and_then(|uuid| uuid.trim().trim_matches(['\'', '"']).parse().ok());
+    Err(unparseable(error, uuid))
+}
+
+/// Returns the lines of the frontmatter, which may not be valid YAML.
+///
+/// The opening delimiter may be missing if the first field is `_version`.
+fn raw_frontmatter(content: &str) -> Vec<&str> {
+    let mut lines = content
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .skip_while(|line| line.trim().is_empty())
+        .peekable();
+    if lines.next_if(|line| line.trim() == "---").is_none()
+        && !lines
+            .peek()
+            .is_some_and(|line| line.starts_with("_version"))
+    {
+        return Vec::new();
+    }
+    lines.take_while(|line| line.trim() != "---").collect()
 }
 
 #[cfg(test)]
@@ -537,43 +542,53 @@ mod tests {
         assert!(matches!(result, Err(DirectoryLoadError::Walk(_))));
     }
 
+    fn load_file(content: &[u8]) -> Result<Option<(Requirement, PathBuf)>, UnparseableFile> {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("file.md");
+        std::fs::write(&path, content).unwrap();
+        load_requirement(&path)
+    }
+
     #[test]
-    fn new_ignoring_skips_listed_files_under_strict_config() {
-        let tmp = TempDir::new().expect("failed to create temp dir");
-        let root = tmp.path();
+    fn files_with_a_version_must_be_valid() {
+        for content in [
+            "---\n_version: '1'\n---\n# USR-001 no uuid\n",
+            "---\n_version: '2'\n---\n# USR-001 unknown version\n",
+            "---\n_version: '1'\n  bad: [indent\n# USR-001 never closed\n",
+            "---\n_version: '1'\n<<<<<<< HEAD\nuuid: x\n=======\n---\n# USR-001 conflict\n",
+            "\n\u{20}\n---\n_version: '1'\n---\n",
+            "\u{feff}---\n_version: '1'\n---\n",
+            "_version: '1'\nuuid: x\n---\n# USR-001 no opening delimiter\n",
+        ] {
+            assert!(load_file(content.as_bytes()).is_err(), "{content}");
+        }
+        assert!(load_file(b"---\n_version: '1'\n---\n# USR-001 not UTF-8 \xff\n").is_err());
+    }
 
-        // Strict config: unrecognised files are rejected.
-        std::fs::create_dir_all(root.join(".req")).unwrap();
-        std::fs::write(
-            root.join(".req/config.toml"),
-            "_version = \"1\"\nallow_unrecognised = false\n",
-        )
-        .unwrap();
+    #[test]
+    fn files_without_a_version_are_skipped() {
+        for content in [
+            "",
+            "# README\n",
+            "# USR-001 mentioned in passing\n",
+            "---\nuuid: 81e63bac-4035-47b5-b273-ac13e47a2ff6\n---\n# Note\n",
+            "---\ncreated: 2025-01-01\n---\n# ADR-001 Use Postgres\n",
+            "---\napi_version: 1\n---\n# API\n",
+            "# File format\n\n```\n---\n_version: '1'\n---\n```\n",
+            "---\ntitle: Post\n---\n_version: in the body\n",
+        ] {
+            assert!(
+                load_file(content.as_bytes()).unwrap().is_none(),
+                "{content}"
+            );
+        }
+        assert!(load_file(b"# Caf\xe9\n").unwrap().is_none());
+    }
 
-        std::fs::write(
-            root.join("USR-001.md"),
-            r"---
-_version: '1'
-uuid: 12345678-1234-1234-1234-123456789014
-created: 2025-01-01T00:00:00Z
----
-# USR-001 Test requirement
-",
-        )
-        .unwrap();
-
-        // A non-requirement file, e.g. an mdBook summary.
-        std::fs::write(root.join("SUMMARY.md"), "# Summary\n").unwrap();
-
-        assert!(matches!(
-            Directory::new(root.to_path_buf()),
-            Err(DirectoryLoadError::UnrecognisedFiles(_))
-        ));
-
-        // Ignoring the summary makes the load succeed, including via an
-        // unnormalized path route.
-        let ignored = [root.join("subdir/../SUMMARY.md")];
-        let dir = Directory::new_ignoring(root.to_path_buf(), &ignored).unwrap();
-        assert_eq!(dir.requirements().count(), 1);
+    #[test]
+    fn versions_are_recognised_in_any_valid_yaml() {
+        let fields = "uuid: 81e63bac-4035-47b5-b273-ac13e47a2ff6, created: 2025-01-01T00:00:00Z";
+        let content = format!("---\n{{\"_version\": '1', {fields}}}\n---\n# USR-001 Flow\n");
+        assert!(load_file(content.as_bytes()).unwrap().is_some());
     }
 }

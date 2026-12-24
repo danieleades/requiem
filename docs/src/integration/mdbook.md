@@ -16,12 +16,7 @@
    [preprocessor.yml-header]
    ```
 
-3. Put the requirements inside the book's `src` directory. If the requirements root also contains other markdown files, allow them in `.req/config.toml`:
-
-   ```toml
-   _version = "1"
-   allow_unrecognised = true
-   ```
+3. Put the requirements inside the book's `src` directory. The book's other pages can be in the same directory, as [they are skipped](../configuration/directory-structure.md#other-markdown-files).
 
 ## Generated navigation
 
