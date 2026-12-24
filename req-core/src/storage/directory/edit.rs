@@ -249,10 +249,10 @@ impl Directory {
         tags: Option<BTreeSet<String>>,
     ) -> Result<bool, UpdateRequirementError> {
         let title = title.map(|title| title.trim().to_string());
-        if let Some(title) = &title {
-            if title.contains(['\n', '\r']) {
-                return Err(UpdateRequirementError::MultilineTitle);
-            }
+        if let Some(title) = &title
+            && title.contains(['\n', '\r'])
+        {
+            return Err(UpdateRequirementError::MultilineTitle);
         }
         let body = body.map(|body| trim_empty_lines(&body));
 
@@ -653,22 +653,22 @@ fn load_template(root: &Path, hrid: &Hrid) -> String {
     let full_prefix = hrid.prefix();
     let full_path = templates_dir.join(format!("{full_prefix}.md"));
 
-    if full_path.exists() {
-        if let Ok(content) = std::fs::read_to_string(&full_path) {
-            tracing::debug!("Loaded template from {}", full_path.display());
-            return content;
-        }
+    if full_path.exists()
+        && let Ok(content) = std::fs::read_to_string(&full_path)
+    {
+        tracing::debug!("Loaded template from {}", full_path.display());
+        return content;
     }
 
     // Fall back to KIND only (e.g., "USR.md")
     let kind = hrid.kind();
     let kind_path = templates_dir.join(format!("{kind}.md"));
 
-    if kind_path.exists() {
-        if let Ok(content) = std::fs::read_to_string(&kind_path) {
-            tracing::debug!("Loaded template from {}", kind_path.display());
-            return content;
-        }
+    if kind_path.exists()
+        && let Ok(content) = std::fs::read_to_string(&kind_path)
+    {
+        tracing::debug!("Loaded template from {}", kind_path.display());
+        return content;
     }
 
     tracing::debug!(

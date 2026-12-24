@@ -47,7 +47,7 @@ impl LoadProblems {
     /// Returns `true` if individual files are at fault, as opposed to the links
     /// between them.
     #[must_use]
-    pub fn has_file_problems(&self) -> bool {
+    pub const fn has_file_problems(&self) -> bool {
         !(self.unparseable.is_empty()
             && self.duplicates.is_empty()
             && self.disallowed_kinds.is_empty())

@@ -51,7 +51,7 @@ impl Filters {
         })
     }
 
-    pub(super) fn any(&self) -> bool {
+    pub(super) const fn any(&self) -> bool {
         !self.kinds.is_empty()
             || !self.namespaces.is_empty()
             || !self.tags.is_empty()

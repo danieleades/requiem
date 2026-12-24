@@ -274,10 +274,10 @@ fn render_table(
             }
 
             // Apply match highlighting for Title column
-            if *column == ListColumn::Title {
-                if let Some(search) = &filters.contains {
-                    value = highlight_match(&value, search);
-                }
+            if *column == ListColumn::Title
+                && let Some(search) = &filters.contains
+            {
+                value = highlight_match(&value, search);
             }
 
             row_data.push(value);
