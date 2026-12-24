@@ -189,9 +189,14 @@ impl List {
 
         let decorate = !self.quiet && self.output == OutputFormat::Table;
         if decorate {
+            let depth = match self.depth_limit() {
+                _ if self.view == View::Summary => String::new(),
+                usize::MAX => ", depth: unlimited".to_string(),
+                depth => format!(", depth: {depth}"),
+            };
             let limit = limit.map_or_else(|| "unlimited".to_string(), |limit| limit.to_string());
             let header = format!(
-                "Listing requirements (view: {}, filters: {}, limit: {limit})",
+                "Listing requirements (view: {}{depth}, filters: {}, limit: {limit})",
                 self.view.name(),
                 filters.describe()
             );
@@ -220,6 +225,16 @@ impl List {
         Ok(())
     }
 
+    /// The maximum depth of relationship views, where `usize::MAX` is
+    /// unlimited.
+    fn depth_limit(&self) -> usize {
+        let default = match self.view {
+            View::Parents | View::Children | View::Context => 1,
+            View::Summary | View::Ancestors | View::Descendants | View::Tree => usize::MAX,
+        };
+        resolve_depth(self.depth, default)
+    }
+
     /// Produce the result rows for the selected relationship view.
     fn produce_rows(
         &self,
@@ -237,10 +252,11 @@ impl List {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
 
+        let depth = self.depth_limit();
+
         // The tree view chooses its own roots when there are no targets.
         if self.view == View::Tree {
-            let limit = resolve_depth(self.depth, usize::MAX);
-            return Ok(produce_tree_rows(entries, filters, &targets, limit));
+            return Ok(produce_tree_rows(entries, filters, &targets, depth));
         }
 
         let targets = if targets.is_empty() {
@@ -248,20 +264,16 @@ impl List {
         } else {
             targets
         };
-        let related = |direction, default_depth| {
-            let limit = resolve_depth(self.depth, default_depth);
-            produce_direction_rows(entries, filters, &targets, direction, limit)
-        };
+        let related =
+            |direction| produce_direction_rows(entries, filters, &targets, direction, depth);
 
         Ok(match self.view {
             View::Summary | View::Tree => produce_base_rows(entries, filters, &targets),
-            View::Parents => related(Direction::Up, 1),
-            View::Children => related(Direction::Down, 1),
-            View::Ancestors => related(Direction::Up, usize::MAX),
-            View::Descendants => related(Direction::Down, usize::MAX),
+            View::Parents | View::Ancestors => related(Direction::Up),
+            View::Children | View::Descendants => related(Direction::Down),
             View::Context => {
                 let base = produce_base_rows(entries, filters, &targets);
-                augment_with_context(entries, base, resolve_depth(self.depth, 1))
+                augment_with_context(entries, base, depth)
             }
         })
     }
@@ -420,6 +432,34 @@ mod tests {
         );
         let unlimited = list(&["--limit", "0"]).unwrap();
         assert!(unlimited.contains("limit: unlimited"), "{unlimited}");
+    }
+
+    #[test]
+    fn header_shows_the_depth_of_relationship_views() {
+        for (args, expected) in [
+            (&["--depth", "2"][..], "(view: summary, filters"),
+            (&["--view", "parents"], "(view: parents, depth: 1, filters"),
+            (
+                &["--view", "children", "--depth", "0"],
+                "(view: children, depth: unlimited, filters",
+            ),
+            (
+                &["--view", "ancestors"],
+                "(view: ancestors, depth: unlimited, filters",
+            ),
+            (
+                &["--view", "descendants", "--depth", "2"],
+                "(view: descendants, depth: 2, filters",
+            ),
+            (&["--view", "context"], "(view: context, depth: 1, filters"),
+            (
+                &["--view", "tree"],
+                "(view: tree, depth: unlimited, filters",
+            ),
+        ] {
+            let output = list(args).unwrap();
+            assert!(output.contains(expected), "{args:?}: {output}");
+        }
     }
 
     #[test]

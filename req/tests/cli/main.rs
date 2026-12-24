@@ -13,6 +13,7 @@ mod complete;
 mod config;
 mod delete;
 mod kind;
+mod list;
 mod review;
 mod show;
 mod sync;
