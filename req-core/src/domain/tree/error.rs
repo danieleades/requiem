@@ -88,11 +88,11 @@ pub enum LinkError {
 #[derive(Debug, thiserror::Error)]
 pub enum LinkRequirementError {
     /// The child HRID was not found in the tree.
-    #[error("Child requirement {0:?} not found")]
+    #[error("Child requirement {} not found", .0.display(3))]
     ChildNotFound(Hrid),
 
     /// The parent HRID was not found in the tree.
-    #[error("Parent requirement {0:?} not found")]
+    #[error("Parent requirement {} not found", .0.display(3))]
     ParentNotFound(Hrid),
 
     /// The link would create a cycle in the requirement graph.

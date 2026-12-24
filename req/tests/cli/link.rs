@@ -1,0 +1,20 @@
+//! `req link`.
+
+use tempfile::TempDir;
+
+use super::{assert_code, req, req_ok, stderr};
+
+#[test]
+fn unknown_requirements_are_named_in_the_error() {
+    let tmp = TempDir::new().unwrap();
+    req_ok(tmp.path(), &["create", "USR", "--title", "A"]);
+    for (child, parent, message) in [
+        ("USR-001", "SYS-009", "Parent requirement SYS-009 not found"),
+        ("SYS-009", "USR-001", "Child requirement SYS-009 not found"),
+    ] {
+        let output = req(tmp.path(), &["link", child, parent]);
+        assert_code(&output, 1);
+        let stderr = stderr(&output);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+}

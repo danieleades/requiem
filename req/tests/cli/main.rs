@@ -14,6 +14,7 @@ mod config;
 mod delete;
 mod frontmatter;
 mod kind;
+mod link;
 mod list;
 mod r#move;
 mod review;
