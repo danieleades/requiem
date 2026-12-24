@@ -14,7 +14,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The unstable `unstable-hrid-completion` Cargo feature adds HRIDs to shell completion
 - `req export summary` generates mdBook `SUMMARY.md` navigation from the requirements graph, writing only between `<!-- requiem:summary:start/end -->` markers so hand-written chapters are preserved; `--check` mode fails CI when navigation has drifted ([#90](https://github.com/danieleades/requiem/issues/90))
 - `req add` and `req suspect` work as aliases of `req create` and `req review` ([#83](https://github.com/danieleades/requiem/issues/83), [#76](https://github.com/danieleades/requiem/issues/76))
-- `req status` shows how requirement counts have changed since the latest git commit; `delta` in the JSON output is `null` rather than `0` when there is no commit to compare with ([#74](https://github.com/danieleades/requiem/issues/74))
 - `req list` shows the depth limit of relationship views in the header ([#75](https://github.com/danieleades/requiem/issues/75))
 
 ### Fixed
@@ -35,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - the MCP server reloads requirements and config from disk on every tool call, so it no longer returns stale data or overwrites edits made since it started ([#91](https://github.com/danieleades/requiem/issues/91))
+
+### Removed
+
+- The `Δ` column of `req status`, and `delta` in its JSON output, which were always `0`
 
 ## [0.1.1](https://github.com/danieleades/requiem/compare/v0.1.0...v0.1.1) - 2025-11-14
 

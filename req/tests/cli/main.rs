@@ -18,6 +18,7 @@ mod list;
 mod r#move;
 mod review;
 mod show;
+mod status;
 mod sync;
 mod validate;
 
