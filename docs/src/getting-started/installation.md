@@ -57,7 +57,7 @@ req 0.1.0
 
 ## Shell Completions
 
-`req complete <SHELL>` prints a script that lets your shell complete commands, options and their fixed values with Tab. It doesn't complete HRIDs.
+`req complete <SHELL>` prints a script that lets your shell complete commands, options and their fixed values with Tab. To complete HRIDs too, see [below](#completing-hrids).
 
 Bash (needs the `bash-completion` package):
 
@@ -100,6 +100,16 @@ eval (req complete elvish | slurp)
 ```
 
 Open a new shell to start using them. Except in PowerShell and Elvish, run the command again after upgrading `req`.
+
+### Completing HRIDs
+
+This is experimental and may change or be removed in any release. Install `req` with the feature enabled, then set up completion as above:
+
+```bash
+cargo install requirements-manager --locked --features unstable-hrid-completion
+```
+
+HRIDs come from the current directory, or from `--root` if the command includes it.
 
 ## Getting Help
 

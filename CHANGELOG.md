@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `req review --accept --dry-run` lists the links that would be accepted, without changing them
 - `req complete` generates completion scripts for bash, elvish, fish, PowerShell and zsh
+- The unstable `unstable-hrid-completion` Cargo feature adds HRIDs to shell completion
 - `req export summary` generates mdBook `SUMMARY.md` navigation from the requirements graph, writing only between `<!-- requiem:summary:start/end -->` markers so hand-written chapters are preserved; `--check` mode fails CI when navigation has drifted ([#90](https://github.com/danieleades/requiem/issues/90))
 - `req add` and `req suspect` work as aliases of `req create` and `req review` ([#83](https://github.com/danieleades/requiem/issues/83), [#76](https://github.com/danieleades/requiem/issues/76))
 - `req status` shows how requirement counts have changed since the latest git commit; `delta` in the JSON output is `null` rather than `0` when there is no commit to compare with ([#74](https://github.com/danieleades/requiem/issues/74))
