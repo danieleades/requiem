@@ -150,7 +150,7 @@ req kind remove <KIND>...
 req kind list
 ```
 
-Registers allowed kinds and optional descriptions in `.req/config.toml`.
+Registers allowed kinds and optional descriptions in `.req/config.toml`. If no kinds are registered, all are allowed. A change that would disallow a kind in use is refused.
 
 ### rename / move / delete
 

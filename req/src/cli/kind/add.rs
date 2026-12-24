@@ -20,16 +20,9 @@ pub struct Command {
 
 impl Command {
     #[instrument]
-    pub fn run(self, config_path: &Path) -> anyhow::Result<()> {
-        // Load config
-        let mut config = if config_path.exists() {
-            requiem_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
-        } else {
-            anyhow::bail!(
-                "Repository not initialized. Run 'req init' first or ensure you're in a \
-                 requirements repository"
-            );
-        };
+    pub fn run(self, config_path: &Path, root: &Path) -> anyhow::Result<()> {
+        let directory = super::load(config_path, root)?;
+        let mut config = directory.config().clone();
 
         // Add kinds
         let mut added = Vec::new();
@@ -44,6 +37,17 @@ impl Command {
             } else {
                 already_exists.push(kind);
             }
+        }
+
+        // Adding the first allowed kind disallows all others.
+        let in_use = Vec::from_iter(directory.kinds_disallowed_by(&config));
+        if !in_use.is_empty() {
+            anyhow::bail!(
+                "Kinds in use would no longer be allowed: {}\nAdd them too: req kind add {} {}",
+                in_use.join(", "),
+                touched.join(" "),
+                in_use.join(" ")
+            );
         }
 
         if let Some(description) = self.description.clone() {

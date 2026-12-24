@@ -1,8 +1,10 @@
 //! `req kind`.
 
+use std::fs;
+
 use tempfile::TempDir;
 
-use super::{assert_code, req, req_ok, stderr};
+use super::{assert_code, req, req_ok, stderr, write};
 
 fn allowed(tmp: &TempDir) -> String {
     req_ok(tmp.path(), &["config", "get", "allowed_kinds"])
@@ -25,17 +27,48 @@ fn added_kinds_are_the_only_ones_allowed() {
 }
 
 #[test]
-fn removing_a_kind_in_use_needs_confirmation() {
+fn kinds_in_use_cannot_be_disallowed() {
     let tmp = TempDir::new().unwrap();
+    let refused = |args: &[&str], message| {
+        let output = req(tmp.path(), args);
+        assert_code(&output, 1);
+        let stderr = stderr(&output);
+        assert!(stderr.contains(message), "{stderr}");
+    };
     req_ok(tmp.path(), &["init"]);
+    req_ok(tmp.path(), &["create", "SYS", "--title", "A"]);
+
+    // Adding the first kind would disallow all others.
+    refused(&["kind", "add", "USR"], "req kind add USR SYS");
+    assert_eq!(allowed(&tmp), "[]\n");
     req_ok(tmp.path(), &["kind", "add", "USR", "SYS"]);
-    req_ok(tmp.path(), &["create", "USR", "--title", "A"]);
 
-    assert_code(&req(tmp.path(), &["kind", "remove", "USR"]), 130);
+    refused(&["kind", "remove", "SYS"], "in use: SYS");
     assert_eq!(allowed(&tmp), "USR\nSYS\n");
+    req_ok(tmp.path(), &["kind", "remove", "USR"]);
 
-    req_ok(tmp.path(), &["kind", "remove", "USR", "--yes"]);
-    assert_eq!(allowed(&tmp), "SYS\n");
+    // Without any configured kinds, all are allowed.
+    req_ok(tmp.path(), &["kind", "remove", "SYS"]);
+    req_ok(tmp.path(), &["validate"]);
+}
+
+#[test]
+fn adding_disallowed_kinds_repairs_the_store() {
+    let tmp = TempDir::new().unwrap();
+    for kind in ["SYS", "TST"] {
+        req_ok(tmp.path(), &["create", kind, "--title", "A"]);
+    }
+    fs::create_dir(tmp.path().join(".req")).unwrap();
+    write(
+        &tmp,
+        ".req/config.toml",
+        "_version = \"1\"\nallowed_kinds = [\"USR\"]\n",
+    );
+    assert_code(&req(tmp.path(), &["list"]), 1);
+
+    req_ok(tmp.path(), &["kind", "add", "SYS"]);
+    req_ok(tmp.path(), &["kind", "add", "TST"]);
+    req_ok(tmp.path(), &["list"]);
 }
 
 #[test]

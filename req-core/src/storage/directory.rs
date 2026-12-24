@@ -114,6 +114,17 @@ impl Directory {
         &self.config
     }
 
+    /// Returns the kinds in use that are allowed now, but not by `config`.
+    ///
+    /// Unless this is empty, saving `config` would make the store unloadable.
+    #[must_use]
+    pub fn kinds_disallowed_by(&self, config: &Config) -> BTreeSet<&str> {
+        self.requirements()
+            .map(|requirement| requirement.hrid.kind())
+            .filter(|kind| self.config.is_kind_allowed(kind) && !config.is_kind_allowed(kind))
+            .collect()
+    }
+
     /// Retrieves a requirement by its human-readable identifier.
     #[must_use]
     pub fn requirement_by_hrid(&self, hrid: &Hrid) -> Option<crate::Requirement> {

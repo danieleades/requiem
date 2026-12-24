@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use requiem_core::Directory;
 use tracing::instrument;
 
 mod add;
@@ -32,9 +33,20 @@ impl Command {
         let config_path = root.join(".req/config.toml");
 
         match self.command {
-            KindCommand::Add(add) => add.run(&config_path),
+            KindCommand::Add(add) => add.run(&config_path, root),
             KindCommand::Remove(remove) => remove.run(&config_path, root),
             KindCommand::List => list::run(&config_path),
         }
     }
+}
+
+/// Load the store leniently, so that its allowed kinds can be repaired.
+fn load(config_path: &Path, root: &Path) -> anyhow::Result<Directory> {
+    if !config_path.exists() {
+        anyhow::bail!(
+            "Repository not initialized. Run 'req init' first or ensure you're in a requirements \
+             repository"
+        );
+    }
+    Ok(Directory::load_lenient(root.to_path_buf())?.directory)
 }

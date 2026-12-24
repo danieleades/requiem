@@ -2,70 +2,22 @@
 
 use std::path::Path;
 
-use requiem_core::Directory;
 use tracing::instrument;
 
-use crate::cli::{prompt_to_proceed, terminal::Colorize};
+use crate::cli::terminal::Colorize;
 
 #[derive(Debug, clap::Parser)]
 pub struct Command {
     /// The kinds to remove
     #[arg(num_args = 1..)]
     kinds: Vec<String>,
-
-    /// Skip confirmation prompt
-    #[arg(long, short)]
-    yes: bool,
 }
 
 impl Command {
     #[instrument]
     pub fn run(self, config_path: &Path, root: &Path) -> anyhow::Result<()> {
-        // Load config
-        let mut config = if config_path.exists() {
-            requiem_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
-        } else {
-            anyhow::bail!(
-                "Repository not initialized. Run 'req init' first or ensure you're in a \
-                 requirements repository"
-            );
-        };
-
-        // Load directory to check for existing requirements
-        let directory = Directory::new(root.to_path_buf())?;
-
-        // Check if requirements exist for these kinds
-        let mut warnings = Vec::new();
-        for kind in &self.kinds {
-            let kind_upper = kind.to_uppercase();
-            let count = directory
-                .requirements()
-                .filter(|req| req.hrid.kind() == kind_upper)
-                .count();
-
-            if count > 0 {
-                warnings.push(format!("  • {kind_upper}: {count} requirements exist"));
-            }
-        }
-
-        // Show warnings if requirements exist
-        if !warnings.is_empty() && !self.yes {
-            println!(
-                "{}",
-                "⚠️  The following kinds have existing requirements:".warning()
-            );
-            for warning in &warnings {
-                println!("{warning}");
-            }
-            println!(
-                "\n{}",
-                "Removing these kinds will NOT delete the requirements, but they will be \
-                 considered invalid."
-                    .dim()
-            );
-
-            prompt_to_proceed()?;
-        }
+        let directory = super::load(config_path, root)?;
+        let mut config = directory.config().clone();
 
         // Remove kinds
         let mut removed = Vec::new();
@@ -78,6 +30,15 @@ impl Command {
             } else {
                 not_found.push(kind_upper);
             }
+        }
+
+        let in_use = Vec::from_iter(directory.kinds_disallowed_by(&config));
+        if !in_use.is_empty() {
+            anyhow::bail!(
+                "Cannot remove kinds that are in use: {}\nDelete or rename their requirements \
+                 first",
+                in_use.join(", ")
+            );
         }
 
         // Save config if any kinds were removed
