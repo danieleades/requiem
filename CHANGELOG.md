@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `req sync`, `req move` and `req rename` refuse to overwrite an existing file, instead of silently replacing it ([#211](https://github.com/danieleades/requiem/issues/211))
+- `req create` skips IDs whose file already exists but could not be loaded, instead of overwriting the file ([#212](https://github.com/danieleades/requiem/issues/212))
 - `req review --accept --all` accepts only the links matching `--child`, `--parent` and `--kind`, instead of every suspect link
 - `req review --accept` exits `2` when links can't be accepted because their parent is missing, and `64` when the given link doesn't exist or the selection is incomplete ([#76](https://github.com/danieleades/requiem/issues/76))
 

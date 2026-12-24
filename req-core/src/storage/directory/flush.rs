@@ -208,12 +208,12 @@ mod tests {
         let req = dir.add_requirement("REQ", String::new()).unwrap();
         dir.flush().unwrap();
 
+        let new_hrid = Hrid::from_str("SYS-001").unwrap();
+        dir.rename_requirement(req.hrid(), &new_hrid).unwrap();
+
         // Block the rename target with a directory so the write fails.
         let target = dir.root.join("SYS-001.md");
         std::fs::create_dir(&target).unwrap();
-
-        let new_hrid = Hrid::from_str("SYS-001").unwrap();
-        dir.rename_requirement(req.hrid(), &new_hrid).unwrap();
         assert!(dir.flush().is_err());
         assert!(
             dir.root.join("REQ-001.md").exists(),
