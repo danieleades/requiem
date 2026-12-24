@@ -59,7 +59,7 @@ Shows counts by kind plus suspect-link and path-drift totals. Exits with code `2
 req create <KIND> [--parent <PARENT>...] [--title <TITLE>] [--body <BODY>]
 ```
 
-Creates a requirement with the next ID for the KIND. KIND supports namespaces via dash-separated tokens (e.g., `AUTH-USR`). Templates in `.req/templates/` are used when no title/body is supplied. HRID is stored in the first heading, not in frontmatter.
+Creates a requirement with the next ID for the KIND. `req add` is an alias. KIND supports namespaces via dash-separated tokens (e.g., `AUTH-USR`). Templates in `.req/templates/` are used when no title/body is supplied. HRID is stored in the first heading, not in frontmatter.
 
 ### link / unlink
 
@@ -74,10 +74,18 @@ Creates or removes parent-child relationships. Multiple parents per child are su
 
 ```
 req review [--child <HRID>] [--parent <HRID>] [--kind <KIND>] [--quiet]
-req review --accept [--all] [--yes]
+req review --accept --child <HRID> --parent <HRID> [--yes]
+req review --accept --all [--child <HRID>] [--parent <HRID>] [--kind <KIND>] [--yes]
 ```
 
-Lists suspect links (fingerprint drift or missing parents). Exits `2` when suspects exist. Use `--accept` to update fingerprints after review; `--all` accepts every suspect link.
+Lists suspect links (fingerprint drift or missing parents). Exits `2` when suspects exist. Use `--accept` to update fingerprints after review, either for one link (`--child` and `--parent`) or for every suspect link matching the filters (`--all`). `req suspect` is a deprecated alias.
+
+Exit codes with `--accept`:
+
+- `0`: the links were accepted, or there was nothing to accept
+- `2`: matching links remain suspect because their parent requirement is missing
+- `64`: no link exists between the given child and parent, or neither `--all` nor both of `--child` and `--parent` were given
+- `130`: cancelled at the prompt
 
 ### sync
 

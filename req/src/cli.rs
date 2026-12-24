@@ -93,6 +93,7 @@ pub enum Command {
     Init(init::Command),
 
     /// Create a new requirement
+    #[command(visible_alias = "add")]
     Create(create::Command),
 
     /// Delete a requirement
@@ -113,6 +114,8 @@ pub enum Command {
     ///
     /// Suspect links are those where the parent requirement has changed
     /// since the link was created or last reviewed.
+    // `suspect` is the command's deprecated former name, so it stays hidden.
+    #[command(alias = "suspect")]
     Review(review::Command),
 
     /// Validate repository health

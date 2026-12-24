@@ -10,56 +10,64 @@ Requiem can now automatically detect and manage suspect links:
 
 ### Commands
 
-**`req suspect`** - List all requirements with fingerprint mismatches
+**`req review`** - List all requirements with fingerprint mismatches
 
 ```bash
-req suspect
+req review
 ```
 
 Example output:
 ```
-Found 3 suspect link(s):
+Suspect Links Found: 3
 
-  SYS-001 → USR-001
-    Stored fingerprint:  e533784ff58c16cb
-    Current fingerprint: c4020419ead000e9
+CHILD        → PARENT           TITLE (CHILD → PARENT)
+──────────────────────────────────────────────────────────────────────
+SYS-001 → USR-001     Validate email → Email validation
+SYS-002 → USR-001     Report errors → Email validation
+SYS-005 → USR-004     Log entry → Audit log
 
-  SYS-002 → USR-001
-    Stored fingerprint:  e533784ff58c16cb
-    Current fingerprint: c4020419ead000e9
-
-  SYS-005 → USR-004
-    Stored fingerprint:  407c6e3413d5b3fa
-    Current fingerprint: c28afe188a974322
+Run 'req review --detail' for paths and fingerprints
+Run 'req review --accept --all --yes' to accept all changes
 ```
 
 Exit codes:
 - `0`: No suspect links (all current)
 - `2`: Suspect links found (useful for CI/CD)
 
-**`req accept <CHILD> <PARENT>`** - Accept a suspect link after review
+**`req review --accept --child <CHILD> --parent <PARENT>`** - Accept a suspect link after review
 
 ```bash
-req accept SYS-001 USR-001
-# Output: Accepted suspect link: SYS-001 → USR-001
+req review --accept --child SYS-001 --parent USR-001
+# Asks for confirmation (--yes skips it), then prints:
+# ✅ Accepted SYS-001 ← USR-001
 ```
 
-**`req accept --all`** - Accept all suspect links
+**`req review --accept --all`** - Accept all suspect links
 
 ```bash
-req accept --all
-# Output:
-# Accepted 3 suspect link(s):
-#   SYS-001 → USR-001
-#   SYS-002 → USR-001
-#   SYS-005 → USR-004
+req review --accept --all
+# Will accept 3 suspect links across 3 files:
+#   SYS-001 ← USR-001
+#   SYS-002 ← USR-001
+#   SYS-005 ← USR-004
+#
+# Proceed? (y/N) y
+# ✅ Accepted 3 suspect links
 ```
+
+Add `--child`, `--parent`, or `--kind` to accept only the matching links:
+
+```bash
+req review --accept --all --kind SYS
+```
+
+A link whose parent requirement is missing can't be accepted. It is reported, and the command exits with code `2`.
 
 ### Basic Workflow
 
 ```bash
 # 1. Check for suspect links
-req suspect
+req review
 
 # 2. Review parent changes
 vim USR-001.md
@@ -69,15 +77,15 @@ vim SYS-001.md
 vim SYS-002.md
 
 # 4. Accept links after review
-req accept SYS-001 USR-001
-req accept SYS-002 USR-001
+req review --accept --child SYS-001 --parent USR-001
+req review --accept --child SYS-002 --parent USR-001
 
 # Or accept all at once
-req accept --all
+req review --accept --all
 
 # 5. Verify clean
-req suspect
-# Output: No suspect links found.
+req review
+# Output: ✅ No suspect links detected.
 ```
 
 ### CI/CD Integration
@@ -87,7 +95,7 @@ Use in continuous integration:
 ```bash
 #!/bin/bash
 # Fail build if suspect links exist
-req suspect
+req review
 if [ $? -ne 0 ]; then
     echo "ERROR: Requirements need review"
     exit 1
@@ -99,7 +107,7 @@ Or in GitHub Actions:
 ```yaml
 - name: Check for suspect links
   run: |
-    req suspect || (echo "Requirements need review" && exit 1)
+    req review || (echo "Requirements need review" && exit 1)
 ```
 
 ## Planned Advanced Functionality
@@ -127,7 +135,7 @@ Requirements will have review states:
 
 ```bash
 # Check for requirements needing review
-req suspect
+req review
 
 # Mark requirement as under review
 req review start SYS-001
@@ -184,24 +192,21 @@ The fingerprint of USR-001 automatically changes when content or tags change.
 Find affected children:
 
 ```bash
-req suspect
+req review
 ```
 
 Output:
 ```
-Found 3 suspect link(s):
+Suspect Links Found: 3
 
-  SYS-001 → USR-001
-    Stored fingerprint:  e533784ff58c16cb
-    Current fingerprint: c4020419ead000e9
+CHILD        → PARENT           TITLE (CHILD → PARENT)
+──────────────────────────────────────────────────────────────────────
+SYS-001 → USR-001     Validate email → Email validation
+SYS-002 → USR-001     Report errors → Email validation
+SYS-005 → USR-004     Log entry → Audit log
 
-  SYS-002 → USR-001
-    Stored fingerprint:  e533784ff58c16cb
-    Current fingerprint: c4020419ead000e9
-
-  SYS-005 → USR-004
-    Stored fingerprint:  407c6e3413d5b3fa
-    Current fingerprint: c28afe188a974322
+Run 'req review --detail' for paths and fingerprints
+Run 'req review --accept --all --yes' to accept all changes
 ```
 
 ### Step 3: Conduct Review
@@ -222,18 +227,15 @@ After review, accept the fingerprint change:
 
 ```bash
 # Accept individual link
-req accept SYS-001 USR-001
+req review --accept --child SYS-001 --parent USR-001
 
 # Or accept all at once
-req accept --all
+req review --accept --all
 ```
 
 Output:
 ```
-Accepted 3 suspect link(s):
-  SYS-001 → USR-001
-  SYS-002 → USR-001
-  SYS-005 → USR-004
+✅ Accepted 3 suspect links
 ```
 
 ### Step 5: Verify Clean
@@ -241,8 +243,8 @@ Accepted 3 suspect link(s):
 Confirm no suspect links remain:
 
 ```bash
-req suspect
-# Output: No suspect links found.
+req review
+# Output: ✅ No suspect links detected.
 ```
 
 ## How Advanced Features Will Work (Planned)
@@ -343,9 +345,9 @@ Suspect links: 3
 If the command exits with code `2`, use the suspect link total as your release checklist—clear
 them before shipping:
 ```bash
-req suspect
-# Review each flagged requirement
-req review complete ...
+req review
+# Review each flagged requirement, then accept its link
+req review --accept --child SYS-001 --parent USR-001
 ```
 
 ### Use Case 3: Compliance Audits
@@ -423,7 +425,7 @@ Reviews tracked alongside code changes:
 vim USR-001.md
 
 # Flag affected requirements
-req suspect
+req review
 
 # Create PR with review tracking
 git checkout -b update-usr-001
@@ -442,7 +444,7 @@ git commit -m "Update USR-001: clarify email validation"
 # .github/workflows/requirements.yml (planned)
 - name: Check review status
   run: |
-    req suspect
+    req review
     if [ $? -ne 0 ]; then
       echo "Requirements need review"
       exit 1
@@ -454,7 +456,7 @@ git commit -m "Update USR-001: clarify email validation"
 Automatically create issues for flagged requirements:
 
 ```bash
-req suspect --format json | ./scripts/create-issues
+req review --format json | ./scripts/create-issues
 # Use the JSON output to open tracking issues for each requirement needing review
 ```
 
@@ -469,7 +471,7 @@ Check for suspect links before starting work:
 # daily-check.sh
 
 echo "Checking for suspect links..."
-req suspect
+req review
 
 if [ $? -eq 0 ]; then
     echo "✓ All requirements current"
@@ -486,9 +488,9 @@ Prevent commits with unreviewed changes:
 #!/bin/bash
 # .git/hooks/pre-commit
 
-req suspect
+req review
 if [ $? -ne 0 ]; then
-    echo "ERROR: Suspect links found. Run 'req suspect' to see them."
+    echo "ERROR: Suspect links found. Run 'req review' to see them."
     echo "Review and accept links before committing."
     exit 1
 fi
@@ -502,14 +504,14 @@ git add -A
 git commit -m "Update USR-001 validation rules"
 
 # 2. Check for suspect links
-req suspect
+req review
 
 # 3. Review and update affected requirements
 vim SYS-001.md
 vim SYS-002.md
 
 # 4. Accept all after review
-req accept --all
+req review --accept --all
 
 # 5. Commit accepted fingerprints
 git add -A
@@ -525,7 +527,7 @@ Review all pending changes at once:
 
 ```bash
 # List all suspect links
-req suspect > review-list.txt
+req review > review-list.txt
 
 # Review each one
 vim SYS-001.md
@@ -533,15 +535,15 @@ vim SYS-002.md
 # ... review all
 
 # Accept all at once
-req accept --all
+req review --accept --all
 
 # Verify clean
-req suspect
+req review
 ```
 
 ## Supplementary Tracking (Optional)
 
-While `req suspect` and `req accept` handle basic detection and acceptance, you may want additional tracking:
+While `req review` and `req review --accept` handle basic detection and acceptance, you may want additional tracking:
 
 ### Git Commit Messages
 
@@ -627,9 +629,9 @@ Multi-step approval for critical requirements.
 **Current status**: **Partially implemented**
 
 **Available now**:
-- ✅ `req suspect` - Detect fingerprint mismatches
-- ✅ `req accept <CHILD> <PARENT>` - Accept individual suspect links
-- ✅ `req accept --all` - Accept all suspect links
+- ✅ `req review` - Detect fingerprint mismatches
+- ✅ `req review --accept --child <CHILD> --parent <PARENT>` - Accept individual suspect links
+- ✅ `req review --accept --all` - Accept all suspect links
 - ✅ CI/CD integration via exit codes
 
 **Planned for future releases**:
@@ -649,16 +651,16 @@ Interested in helping implement advanced review workflow features? See the proje
 
 **Implemented features**:
 
-- Automatic suspect link detection (`req suspect`)
-- Accepting suspect links after review (`req accept`)
+- Automatic suspect link detection (`req review`)
+- Accepting suspect links after review (`req review --accept`)
 - CI/CD integration with proper exit codes
-- Batch operations (`req accept --all`)
+- Batch operations (`req review --accept --all`)
 
 **Use these commands now**:
 ```bash
-req suspect              # List suspect links
-req accept SYS-001 USR-001  # Accept single link
-req accept --all         # Accept all suspect links
+req review                                             # List suspect links
+req review --accept --child SYS-001 --parent USR-001   # Accept single link
+req review --accept --all                              # Accept all suspect links
 ```
 
 **Planned advanced features**:
@@ -671,9 +673,9 @@ req accept --all         # Accept all suspect links
 
 **Current best practices**:
 
-- Use `req suspect` regularly to check for changes
+- Use `req review` regularly to check for changes
 - Review requirements manually before accepting
-- Use `req accept` to update fingerprints after review
+- Use `req review --accept` to update fingerprints after review
 - Integrate into CI/CD pipelines for automated checks
 - Document reviews in git commit messages
 
