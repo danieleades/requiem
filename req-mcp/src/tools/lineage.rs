@@ -62,36 +62,32 @@ pub(super) async fn get_children(
 ) -> Result<CallToolResult, McpError> {
     let hrid = ReqMcpServer::parse_hrid(&params.0.hrid)?;
 
-    let response = {
-        let directory = server.state.directory.read().await;
-        let digits = directory.config().digits();
+    server
+        .read(move |directory| {
+            let digits = directory.config().digits();
 
-        if directory.find_by_hrid(&hrid).is_none() {
-            return Err(McpError::resource_not_found(
-                "requirement not found",
-                Some(json!({ "hrid": params.0.hrid })),
-            ));
-        }
+            if directory.find_by_hrid(&hrid).is_none() {
+                return Err(McpError::resource_not_found(
+                    "requirement not found",
+                    Some(json!({ "hrid": params.0.hrid })),
+                ));
+            }
 
-        let children = directory
-            .children_of(&hrid)
-            .into_iter()
-            .map(|child| ReqMcpServer::format_hrid(&child, digits))
-            .collect();
+            let children = directory
+                .children_of(&hrid)
+                .into_iter()
+                .map(|child| ReqMcpServer::format_hrid(&child, digits))
+                .collect();
 
-        drop(directory);
+            let response = GetChildrenResponse {
+                hrid: ReqMcpServer::format_hrid(&hrid, digits),
+                children,
+            };
 
-        GetChildrenResponse {
-            hrid: ReqMcpServer::format_hrid(&hrid, digits),
-            children,
-        }
-    };
-
-    let summary = format!("{} children returned", response.children.len());
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "get_children response")?,
-    ))
+            let summary = format!("{} children returned", response.children.len());
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn get_parents(
@@ -100,36 +96,32 @@ pub(super) async fn get_parents(
 ) -> Result<CallToolResult, McpError> {
     let hrid = ReqMcpServer::parse_hrid(&params.0.hrid)?;
 
-    let response = {
-        let directory = server.state.directory.read().await;
-        let digits = directory.config().digits();
+    server
+        .read(move |directory| {
+            let digits = directory.config().digits();
 
-        let Some(view) = directory.find_by_hrid(&hrid) else {
-            return Err(McpError::resource_not_found(
-                "requirement not found",
-                Some(json!({ "hrid": params.0.hrid })),
-            ));
-        };
+            let Some(view) = directory.find_by_hrid(&hrid) else {
+                return Err(McpError::resource_not_found(
+                    "requirement not found",
+                    Some(json!({ "hrid": params.0.hrid })),
+                ));
+            };
 
-        let parents = view
-            .parents
-            .iter()
-            .map(|(_, parent)| ReqMcpServer::format_hrid(&parent.hrid, digits))
-            .collect();
+            let parents = view
+                .parents
+                .iter()
+                .map(|(_, parent)| ReqMcpServer::format_hrid(&parent.hrid, digits))
+                .collect();
 
-        drop(directory);
+            let response = GetParentsResponse {
+                hrid: ReqMcpServer::format_hrid(&hrid, digits),
+                parents,
+            };
 
-        GetParentsResponse {
-            hrid: ReqMcpServer::format_hrid(&hrid, digits),
-            parents,
-        }
-    };
-
-    let summary = format!("{} parent(s) returned", response.parents.len());
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "get_parents response")?,
-    ))
+            let summary = format!("{} parent(s) returned", response.parents.len());
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn get_ancestors(
@@ -138,36 +130,32 @@ pub(super) async fn get_ancestors(
 ) -> Result<CallToolResult, McpError> {
     let hrid = ReqMcpServer::parse_hrid(&params.0.hrid)?;
 
-    let response = {
-        let directory = server.state.directory.read().await;
-        let digits = directory.config().digits();
+    server
+        .read(move |directory| {
+            let digits = directory.config().digits();
 
-        if directory.find_by_hrid(&hrid).is_none() {
-            return Err(McpError::resource_not_found(
-                "requirement not found",
-                Some(json!({ "hrid": params.0.hrid })),
-            ));
-        }
+            if directory.find_by_hrid(&hrid).is_none() {
+                return Err(McpError::resource_not_found(
+                    "requirement not found",
+                    Some(json!({ "hrid": params.0.hrid })),
+                ));
+            }
 
-        let ancestors = directory
-            .ancestors_of(&hrid)
-            .into_iter()
-            .map(|hrid| ReqMcpServer::format_hrid(&hrid, digits))
-            .collect();
+            let ancestors = directory
+                .ancestors_of(&hrid)
+                .into_iter()
+                .map(|hrid| ReqMcpServer::format_hrid(&hrid, digits))
+                .collect();
 
-        drop(directory);
+            let response = GetAncestorsResponse {
+                hrid: ReqMcpServer::format_hrid(&hrid, digits),
+                ancestors,
+            };
 
-        GetAncestorsResponse {
-            hrid: ReqMcpServer::format_hrid(&hrid, digits),
-            ancestors,
-        }
-    };
-
-    let summary = format!("{} ancestor(s) returned", response.ancestors.len());
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "get_ancestors response")?,
-    ))
+            let summary = format!("{} ancestor(s) returned", response.ancestors.len());
+            Ok((summary, response))
+        })
+        .await
 }
 
 pub(super) async fn get_descendants(
@@ -176,34 +164,30 @@ pub(super) async fn get_descendants(
 ) -> Result<CallToolResult, McpError> {
     let hrid = ReqMcpServer::parse_hrid(&params.0.hrid)?;
 
-    let response = {
-        let directory = server.state.directory.read().await;
-        let digits = directory.config().digits();
+    server
+        .read(move |directory| {
+            let digits = directory.config().digits();
 
-        if directory.find_by_hrid(&hrid).is_none() {
-            return Err(McpError::resource_not_found(
-                "requirement not found",
-                Some(json!({ "hrid": params.0.hrid })),
-            ));
-        }
+            if directory.find_by_hrid(&hrid).is_none() {
+                return Err(McpError::resource_not_found(
+                    "requirement not found",
+                    Some(json!({ "hrid": params.0.hrid })),
+                ));
+            }
 
-        let descendants = directory
-            .descendants_of(&hrid)
-            .into_iter()
-            .map(|hrid| ReqMcpServer::format_hrid(&hrid, digits))
-            .collect();
+            let descendants = directory
+                .descendants_of(&hrid)
+                .into_iter()
+                .map(|hrid| ReqMcpServer::format_hrid(&hrid, digits))
+                .collect();
 
-        drop(directory);
+            let response = GetDescendantsResponse {
+                hrid: ReqMcpServer::format_hrid(&hrid, digits),
+                descendants,
+            };
 
-        GetDescendantsResponse {
-            hrid: ReqMcpServer::format_hrid(&hrid, digits),
-            descendants,
-        }
-    };
-
-    let summary = format!("{} descendant(s) returned", response.descendants.len());
-    Ok(ReqMcpServer::success(
-        summary,
-        ReqMcpServer::serialize(response, "get_descendants response")?,
-    ))
+            let summary = format!("{} descendant(s) returned", response.descendants.len());
+            Ok((summary, response))
+        })
+        .await
 }

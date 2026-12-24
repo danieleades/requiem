@@ -4,6 +4,8 @@
 mod discovery;
 mod editing;
 mod lineage;
+#[cfg(test)]
+mod reload_tests;
 mod search;
 
 use rmcp::{
@@ -290,7 +292,10 @@ impl ServerHandler for ReqMcpServer {
              with link_requirement and unlink_requirement, and remove requirements with \
              delete_requirement (mode: refuse/orphan/cascade; dryRun to preview). For link drift, \
              call review to list suspect child→parent links (fingerprint mismatches), then \
-             review_requirement to accept if the child still satisfies the parent."
+             review_requirement to accept if the child still satisfies the parent. Every call \
+             uses the current files on disk; if they can't be loaded, reads return the last valid \
+             state with a `stale` field giving the reason, and changes are refused until the \
+             files are fixed."
                 .to_owned(),
         );
         info

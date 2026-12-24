@@ -29,6 +29,21 @@ The server listens on stdin/stdout for JSON-RPC messages (MCP protocol).
 
 Planned but not yet available: cross-kind text search.
 
+## Changes on disk
+
+Every tool call reloads the requirements and `.req/config.toml` first, so edits made by your editor, git, or the `req` CLI are picked up without restarting the server.
+
+If the files can't be loaded, for example because one is half-written or invalid:
+
+- Read tools answer from the last valid state. The response starts with a `WARNING: stale data` text block, and its structured data has a `stale.reason` field naming the problem.
+- Mutating tools make no changes and return an error with the reason.
+
+Both recover on the next call once the files are valid. The server won't start if the files are invalid at launch.
+
+With `allow_unrecognised = true`, a file that held a requirement but no longer parses counts as invalid, not as deleted. If you meant to turn it into an ordinary page, restart the server.
+
+Nothing locks the files themselves, so an edit saved in the brief moment while a mutating tool is running can still be overwritten.
+
 ## Local Setup
 
 ### Claude (claude-code)
