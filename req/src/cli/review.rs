@@ -29,6 +29,11 @@ pub struct Command {
     #[arg(long, short, requires = "accept")]
     yes: bool,
 
+    /// Show which links would be accepted without changing them (exits with
+    /// code 2 if there are any)
+    #[arg(long, requires = "accept")]
+    dry_run: bool,
+
     /// Show detailed information including fingerprints and paths
     #[arg(long, conflicts_with = "accept")]
     detail: bool,

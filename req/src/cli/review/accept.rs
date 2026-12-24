@@ -28,7 +28,7 @@ impl Command {
         if self.kind.is_some() {
             usage_error("--kind can only be combined with --accept when --all is given");
         }
-        accept_single(path, child, parent, self.yes)
+        self.accept_single(path, child, parent)
     }
 
     /// Accept every suspect link matching the filters.
@@ -53,14 +53,15 @@ impl Command {
         }
 
         if !acceptable.is_empty() {
-            if !self.yes {
+            if self.dry_run || !self.yes {
                 let file_count = acceptable
                     .iter()
                     .map(|link| link.child_uuid)
                     .collect::<HashSet<_>>()
                     .len();
                 println!(
-                    "Will accept {} suspect links across {file_count} files:",
+                    "{} accept {} suspect links across {file_count} files:",
+                    if self.dry_run { "Would" } else { "Will" },
                     acceptable.len()
                 );
                 for link in &acceptable {
@@ -70,7 +71,12 @@ impl Command {
                         link.parent_hrid.display(digits)
                     );
                 }
+            }
 
+            if self.dry_run {
+                process::exit(EXIT_SUSPECT);
+            }
+            if !self.yes {
                 crate::cli::prompt_to_proceed()?;
             }
 
@@ -95,67 +101,71 @@ impl Command {
 
         Ok(())
     }
-}
 
-/// Accept the link between one child and one parent.
-fn accept_single(path: PathBuf, child: &Hrid, parent: &Hrid, yes: bool) -> anyhow::Result<()> {
-    let mut directory = Directory::new(path)?;
-    let digits = directory.config().digits();
+    /// Accept the link between one child and one parent.
+    fn accept_single(&self, path: PathBuf, child: &Hrid, parent: &Hrid) -> anyhow::Result<()> {
+        let mut directory = Directory::new(path)?;
+        let digits = directory.config().digits();
 
-    let (child_uuid, parent_uuid) = match find_links(&directory, child, parent).as_slice() {
-        [link] => *link,
-        [] => usage_error(&format!(
-            "Unable to find parent {} for child {}",
-            parent.display(digits),
-            child.display(digits)
-        )),
-        _ => usage_error(&format!(
-            "Parent {} is ambiguous for child {}: stored parent HRIDs are out of date. Run 'req \
-             sync --what parents' first",
-            parent.display(digits),
-            child.display(digits)
-        )),
-    };
+        let (child_uuid, parent_uuid) = match find_links(&directory, child, parent).as_slice() {
+            [link] => *link,
+            [] => usage_error(&format!(
+                "Unable to find parent {} for child {}",
+                parent.display(digits),
+                child.display(digits)
+            )),
+            _ => usage_error(&format!(
+                "Parent {} is ambiguous for child {}: stored parent HRIDs are out of date. Run \
+                 'req sync --what parents' first",
+                parent.display(digits),
+                child.display(digits)
+            )),
+        };
 
-    let Some(link) = directory
-        .suspect_links()
-        .into_iter()
-        .find(|link| link.child_uuid == child_uuid && link.parent_uuid == parent_uuid)
-    else {
-        println!("No changes: link already up-to-date.");
-        return Ok(());
-    };
+        let Some(link) = directory
+            .suspect_links()
+            .into_iter()
+            .find(|link| link.child_uuid == child_uuid && link.parent_uuid == parent_uuid)
+        else {
+            println!("No changes: link already up-to-date.");
+            return Ok(());
+        };
 
-    if directory.find_by_uuid(parent_uuid).is_none() {
-        report_missing_parent(child, parent, digits);
-        process::exit(EXIT_SUSPECT);
-    }
+        if directory.find_by_uuid(parent_uuid).is_none() {
+            report_missing_parent(child, parent, digits);
+            process::exit(EXIT_SUSPECT);
+        }
 
-    if !yes {
+        if self.dry_run || !self.yes {
+            println!(
+                "Reviewing: {} ← {}",
+                child.display(digits),
+                parent.display(digits)
+            );
+            println!("Stored:    {}", link.stored_fingerprint);
+            println!("Current:   {}", link.current_fingerprint);
+        }
+        if self.dry_run {
+            process::exit(EXIT_SUSPECT);
+        }
+        if !self.yes {
+            crate::cli::confirm("Accept this link?")?;
+        }
+
+        accept_link(&mut directory, &link)?;
+        directory.flush()?;
         println!(
-            "Reviewing: {} ← {}",
-            child.display(digits),
-            parent.display(digits)
+            "{}",
+            format!(
+                "✅ Accepted {} ← {}",
+                child.display(digits),
+                parent.display(digits)
+            )
+            .success()
         );
-        println!("Stored:    {}", link.stored_fingerprint);
-        println!("Current:   {}", link.current_fingerprint);
 
-        crate::cli::confirm("Accept this link?")?;
+        Ok(())
     }
-
-    accept_link(&mut directory, &link)?;
-    directory.flush()?;
-    println!(
-        "{}",
-        format!(
-            "✅ Accepted {} ← {}",
-            child.display(digits),
-            parent.display(digits)
-        )
-        .success()
-    );
-
-    Ok(())
 }
 
 /// Find the links from `child` to `parent` as `(child, parent)` UUIDs.
