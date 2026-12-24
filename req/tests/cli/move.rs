@@ -56,8 +56,12 @@ fn refuses_paths_that_would_not_be_loaded() {
 #[test]
 fn accepts_an_absolute_path_with_the_default_root() {
     let tmp = store();
-    // The working directory is reported with symlinks resolved.
-    let root = tmp.path().canonicalize().unwrap();
+    // Unix reports the working directory with symlinks resolved.
+    let root = if cfg!(unix) {
+        tmp.path().canonicalize().unwrap()
+    } else {
+        tmp.path().to_path_buf()
+    };
 
     let output = Command::new(env!("CARGO_BIN_EXE_req"))
         .current_dir(&root)
