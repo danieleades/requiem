@@ -5,9 +5,13 @@ on:
 
 name: Continuous integration
 
+# Cancel outdated pull request runs, but never runs on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 env:
-  # Formatting and lints depend on nightly-only features whose output changes
-  # between nightlies, so pin the toolchain used for them.
+  # Pinned because rustfmt and clippy output changes between nightlies.
   # renovate: datasource=rust-version depName=rust-nightly
   RUST_NIGHTLY_VERSION: nightly-2026-12-22
 
@@ -23,7 +27,7 @@ jobs:
             rust: nightly
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: ${{ matrix.rust }}
       - run: cargo test --all-features
@@ -32,20 +36,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: ${{ env.RUST_NIGHTLY_VERSION }}
           components: rustfmt
+          cache: false
       - run: cargo fmt --all --check
 
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: ${{ env.RUST_NIGHTLY_VERSION }}
           components: clippy
+          # Lint levels are set in Cargo.toml.
+          build-warnings: warn
       - uses: actions-rs-plus/clippy-check@v2.8.1
         with:
           args: --all-features --all-targets
@@ -54,6 +61,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
       - uses: taiki-e/install-action@cargo-hack
       - run: cargo hack --no-dev-deps --rust-version check --all
 
@@ -61,7 +71,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
       - run: cargo doc --no-deps
 
   cargo-deny:
@@ -76,8 +88,9 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
+          toolchain: nightly
           components: llvm-tools-preview
       - uses: taiki-e/install-action@cargo-llvm-cov
       - run: cargo llvm-cov --all-features --doctests --workspace --lcov --output-path lcov.info
@@ -123,7 +136,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
       - name: Check requirements health (suspect links and paths)
         run: cargo run --bin req -- -r docs/src/requirements status
       - name: Check mdBook navigation is up to date
