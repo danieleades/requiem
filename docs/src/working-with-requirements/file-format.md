@@ -114,7 +114,7 @@ parents:
 
 **Note**: This field is absent if the requirement has no parents (e.g., top-level user requirements).
 
-#### `tags` (planned)
+#### `tags`
 
 ```yaml
 tags:
@@ -125,9 +125,7 @@ tags:
 
 **Purpose**: Categorize and filter requirements.
 
-**Status**: The data structure supports tags, but there are no CLI commands to manage them yet. You can manually add tags to the YAML.
-
-**Future**: Commands like `req tag add USR-001 security` will manage tags.
+Add tags by hand. `req list --tag security` finds requirements by tag.
 
 ### Other Fields
 
@@ -257,9 +255,9 @@ COMPONENT-SUBCOMPONENT-SWR-123.md
 
 **Extension**: Must be `.md`.
 
-**HRID Consistency**: The HRID in the filename should match the HRID in the first heading. For example, `USR-001.md` should contain `# USR-001 Title`. The filename is authoritative for determining the HRID.
+**HRID Consistency**: The HRID in the filename should match the HRID in the first heading. For example, `USR-001.md` should contain `# USR-001 Title`. The heading determines the HRID; `req sync --what paths` moves the file to match.
 
-If the filename doesn't match the HRID format, Requiem will:
+If the file is not a valid requirement, Requiem will:
 - Ignore the file (if `allow_unrecognised = true` in config)
 - Return an error (if `allow_unrecognised = false`, the default)
 
@@ -350,7 +348,7 @@ for filename in glob.glob("USR-*.md"):
 Requiem validates requirements when loading:
 
 ```bash
-req clean  # Loads all requirements, reports errors
+req validate  # Checks all requirements, reports errors
 ```
 
 Common validation errors:
@@ -370,13 +368,9 @@ The `_version` field allows future format changes:
 - Parents include UUID, fingerprint, and HRID
 - Other fields are kept, but not interpreted
 
-**Version 2** (hypothetical future):
-- Might add: `status`, `priority`, `owner`
-- Older Requiem versions can still read V1 files
-
 ## Real-World Examples
 
-Want to see actual requirement files following this format? Browse the [Example Project](../requirements.md) which contains 21 real requirements used by Requiem itself:
+Want to see actual requirement files following this format? Browse the [Example Project](../requirements.md) which contains the real requirements used by Requiem itself:
 
 - [USR-001: Plain Text Storage](../requirements/CORE/USR/001.md) - Simple user requirement
 - [SYS-001: Markdown File Format with YAML Frontmatter](../requirements/CORE/SYS/001.md) - System requirement with parent link
