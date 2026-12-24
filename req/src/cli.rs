@@ -6,7 +6,7 @@ use std::{
     path::PathBuf,
 };
 
-mod complete;
+pub mod complete;
 mod config;
 mod create;
 mod delete;

@@ -14,12 +14,16 @@ rust-version = "1.89.0"
 name = "req"
 path = "src/main.rs"
 
+[features]
+# Complete HRIDs in the shell. Relies on an unstable feature of clap_complete.
+unstable-hrid-completion = ["clap_complete/unstable-dynamic"]
+
 [dependencies]
 requirements-manager-core.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap = { version = "4.5.51", features = ["derive"] }
-clap_complete = "4.5"
+clap_complete = "4.6"
 nonempty.workspace = true
 owo-colors = "4.1.0"
 regex = "1.11.1"
