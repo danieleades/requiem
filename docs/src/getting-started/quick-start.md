@@ -1,133 +1,37 @@
-# Quick Start Tutorial
+# Quick Start
 
-This 5-minute tutorial introduces Requiem's basic workflow. You'll create a simple set of requirements and link them together.
+This tutorial creates two linked requirements, then reviews a change to one of them.
 
-## Creating a Requirements Directory
-
-First, create a directory for your requirements and initialize it:
+## Set up
 
 ```bash
 mkdir my-requirements
 cd my-requirements
-req init                 # creates .req/config.toml and templates folder
-req kind add USR SYS     # optional: restrict allowed kinds
+req init
+req kind add USR SYS
 ```
 
-Requiem works with any directory—requirements are markdown files with YAML frontmatter.
+`req init` creates `.req/config.toml` and an empty `.req/templates/` directory. `req kind add` is optional: it limits the project to these [kinds](../core-concepts.md#kinds) of requirement.
 
-## Adding Your First Requirement
+## Create requirements
 
-Create a user requirement using `create`:
+Create a user requirement:
 
 ```bash
-req create USR --title "Plain Text Requirements"
+req create USR --title "Log in" --body "Users shall be able to log in with a password."
 ```
-
-This creates a file named `USR-001.md` with automatically generated metadata. Output:
 
 ```
 Added requirement USR-001
 ```
 
-The file contains:
-
-```markdown
----
-_version: '1'
-uuid: 4bfeb7d5-d168-44a7-b0f1-e292c1c89b9a
-created: 2025-07-22T12:19:56.950194157Z
----
-# USR-001 Plain Text Requirements
-
-
-```
-
-The YAML frontmatter includes:
-- `_version`: Format version for future compatibility
-- `uuid`: A globally unique, stable identifier
-- `created`: Timestamp of creation
-
-The heading includes:
-- `# USR-001`: The HRID as the first token in the first heading
-- Followed by the title text (currently empty)
-
-The body (currently empty) is where you'll write the requirement text.
-
-## Editing the Requirement
-
-Open `USR-001.md` in your text editor and add content:
-
-```markdown
----
-_version: '1'
-uuid: 4bfeb7d5-d168-44a7-b0f1-e292c1c89b9a
-created: 2025-07-22T12:19:56.950194157Z
----
-# USR-001 Plain Text Requirements
-
-The system shall support plain-text requirements that can be edited with any text editor.
-```
-
-Notice the HRID (`USR-001`) appears as the first token in the first heading, followed by the title. Save the file. That's it! You've created your first requirement.
-
-## Adding More Requirements
-
-Create a few more user requirements:
+Then create a system requirement, with the user requirement as its parent:
 
 ```bash
-req create USR --title "Version Control Integration"        # USR-002
-req create USR --title "Requirement Traceability"           # USR-003
+req create SYS --parent USR-001 --title "Hash passwords" --body "The system shall store only salted hashes of passwords."
 ```
 
-Edit these files to add meaningful content. For example:
-
-**USR-002.md:**
-```markdown
----
-_version: '1'
-uuid: ...
-created: ...
----
-# USR-002 Version Control Integration
-
-The system shall integrate with version control systems like Git.
-```
-
-**USR-003.md:**
-```markdown
----
-_version: '1'
-uuid: ...
-created: ...
----
-# USR-003 Requirement Traceability
-
-The system shall support requirement traceability and linkage.
-```
-
-## Creating System Requirements
-
-Now let's create system-level requirements that satisfy the user requirements:
-
-```bash
-req create SYS --title "Markdown File Format"  # Creates SYS-001
-```
-
-## Linking Requirements
-
-Link `SYS-001` to its parent `USR-001`:
-
-```bash
-req link SYS-001 USR-001
-```
-
-Output:
-
-```
-Linked SYS-001 to USR-001
-```
-
-Now if you open `SYS-001.md`, you'll see the parent relationship in the frontmatter and the HRID in the heading:
+`SYS-001.md` now contains:
 
 ```markdown
 ---
@@ -139,47 +43,38 @@ parents:
   fingerprint: e533784ff58c16cbf08e436cb06f09e0
   hrid: USR-001
 ---
-# SYS-001 Markdown File Format
+# SYS-001 Hash passwords
 
-Each requirement shall be stored as a markdown file with YAML frontmatter.
+The system shall store only salted hashes of passwords.
 ```
 
-The `parents` section contains:
-- `uuid`: The stable identifier of the parent
-- `hrid`: The human-readable ID (for your convenience)
-- `fingerprint`: A hash of the parent's content (for change detection)
+You can edit the title and body in any text editor. See [Requirement File Format](../working-with-requirements/file-format.md) for the other fields.
 
-## Creating Requirements with Multiple Parents
-
-You can link a requirement to multiple parents when creating it:
+## Explore
 
 ```bash
-req create SYS --parent USR-001 --parent USR-002
+req status              # counts, and anything that needs attention
+req list                # all requirements
+req list --view tree    # the hierarchy
+req show SYS-001        # one requirement
 ```
 
-This creates `SYS-002` already linked to both `USR-001` and `USR-002`.
+## Review a change
 
-## Viewing Requirements
-
-Requirements are just markdown files, so you can view them with any tool:
+Edit the body of `USR-001.md`, for example to add "or a passkey". `SYS-001` was written for the old text, so its link is now suspect:
 
 ```bash
-ls *.md
-cat USR-001.md
+req review
 ```
 
-Or use your favorite text editor, IDE, or markdown viewer.
+Check whether `SYS-001` needs to change too, then accept the link:
 
-## Summary
+```bash
+req review --accept --child SYS-001 --parent USR-001
+```
 
-You've learned the three core commands:
+## Next steps
 
-1. **`req create <KIND>`** - Create a new requirement
-2. **`req link <CHILD> <PARENT>`** - Link two requirements
-3. **`req create <KIND> --parent <PARENT>`** - Create with parents
-
-These commands form the foundation of requirements management with Requiem.
-
-## Next Steps
-
-Continue to [Your First Requirements Project](./first-project.md) to build a complete requirement hierarchy and learn more advanced techniques.
+- [Core Concepts](../core-concepts.md)
+- [Creating Requirements](../working-with-requirements/creating.md)
+- [Version Control and CI](../integration/version-control.md)
