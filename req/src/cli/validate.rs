@@ -34,7 +34,7 @@ pub struct Validate {
     #[arg(long, value_name = "FORMAT", default_value = "table")]
     output: OutputFormat,
 
-    /// Suppress all output except errors
+    /// Suppress all output except errors and the confirmation prompt
     #[arg(long, short)]
     quiet: bool,
 
