@@ -21,8 +21,8 @@ UTF-8
 ```
 
 Where:
-- `NAMESPACE`: Zero or more namespace segments (alphanumeric, hyphen-separated)
-- `KIND`: Alphanumeric requirement kind (e.g., `USR`, `SYS`)
+- `NAMESPACE`: Zero or more namespace segments (letters only, hyphen-separated)
+- `KIND`: Requirement kind, in uppercase letters (e.g., `USR`, `SYS`)
 - `ID`: Positive integer (zero-padded to configured digits, default 3)
 
 **Examples**:
@@ -35,8 +35,8 @@ MOBILE-AUTH-LOGIN-SYS-005.md
 
 **Validation Rules**:
 - Must end with `.md`
-- NAMESPACE segments: non-empty, alphanumeric plus hyphen
-- KIND: non-empty, alphanumeric
+- NAMESPACE segments: non-empty, letters only
+- KIND: non-empty, uppercase letters only
 - ID: positive integer (1 or more), may have leading zeros
 - Segments separated by single hyphen `-`
 - No consecutive hyphens `--`
@@ -307,7 +307,7 @@ hrid: USR-001
 **Notes**:
 - Convenience field for human readability
 - May become outdated if parent is renamed
-- Corrected by `req clean` command
+- Corrected by the `req sync` command
 - UUID is authoritative; HRID is informational
 
 ### Schema Evolution
@@ -416,39 +416,10 @@ Email validation ensures...
 
 ### Error Handling
 
-**Missing opening delimiter**:
+An invalid file stops every command that loads requirements, except `req validate`, unless `allow_unrecognised` is set. The error gives the file and the reason:
 ```
-Error: Expected frontmatter starting with '---'
-```
-
-**Missing closing delimiter**:
-```
-Error: Unexpected EOF while parsing frontmatter
-```
-
-**Invalid YAML**:
-```
-Error: Failed to parse YAML: <syntax error details>
-```
-
-**Missing required field**:
-```
-Error: Missing required field '<field_name>'
-```
-
-**Invalid UUID format**:
-```
-Error: Invalid UUID format: '<value>'
-```
-
-**Invalid timestamp format**:
-```
-Error: Invalid timestamp format: '<value>'
-```
-
-**Unknown _version**:
-```
-Error: Unknown schema version: '<value>'
+Error: Failed to load requirements:
+  ./USR-020.md (invalid YAML frontmatter: missing field `uuid`)
 ```
 
 ### Strict vs. Permissive

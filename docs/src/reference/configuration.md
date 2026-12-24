@@ -1,16 +1,17 @@
 # Configuration Reference
 
-Complete reference for Requiem's `config.toml` configuration file.
+Complete reference for Requiem's `.req/config.toml` configuration file.
 
 ## Overview
 
-The `config.toml` file configures Requiem's behavior. It must be located in the root of your requirements directory.
+The `config.toml` file configures Requiem's behavior. It must be located in the `.req` directory in the root of your requirements directory.
 
 ### File Location
 
 ```
 requirements/
-├── config.toml    ← Configuration file
+├── .req/
+│   └── config.toml    ← Configuration file
 ├── USR-001.md
 ├── USR-002.md
 └── SYS-001.md
@@ -67,25 +68,6 @@ _version = "1"
 - Must be quoted string
 - Must be `"1"` in current version
 
-**Errors**:
-
-Missing:
-```toml
-# config.toml
-allowed_kinds = ["USR"]
-```
-```
-Error: Failed to parse config file: missing field '_version'
-```
-
-Wrong type:
-```toml
-_version = 1  # Wrong: integer instead of string
-```
-```
-Error: Failed to parse config file: invalid type: integer, expected a string
-```
-
 ### `allowed_kinds`
 
 Restrict which requirement kinds are permitted.
@@ -138,13 +120,7 @@ Only listed kinds accepted:
 - `req create SYS` ✓ Succeeds
 - `req create TST` ✗ Fails (TST not in allowed list)
 
-**With namespaces**:
-```toml
-allowed_kinds = ["AUTH-USR", "AUTH-SYS", "PAYMENT-USR"]
-```
-Exact match required:
-- `req create AUTH-USR` ✓ Succeeds
-- `req create USR` ✗ Fails (USR not in allowed list)
+**With namespaces**: kinds are listed without a namespace. Allowing `USR` also allows `AUTH-USR`.
 
 **Examples**:
 
@@ -158,29 +134,9 @@ Software project:
 allowed_kinds = ["USR", "SYS", "SWR", "TST", "DOC"]
 ```
 
-Multi-component with namespaces:
-```toml
-allowed_kinds = [
-    "AUTH-USR", "AUTH-SYS",
-    "PAYMENT-USR", "PAYMENT-SYS",
-    "REPORTING-USR", "REPORTING-SYS"
-]
-```
-
 **Validation**:
-- Each element must be non-empty string
 - Duplicates allowed (but pointless)
-- Case-sensitive matching
-
-**Errors**:
-
-Empty string in array:
-```toml
-allowed_kinds = ["USR", ""]
-```
-```
-Error: Failed to parse config file: empty strings not allowed in allowed_kinds
-```
+- Not case-sensitive: kinds are converted to uppercase
 
 ### `digits`
 
@@ -260,23 +216,9 @@ Large project:
 digits = 4
 ```
 
-**Validation**:
-- Must be positive integer
-- Zero or negative not allowed
-
-**Errors**:
-
-Zero:
-```toml
-digits = 0
-```
-```
-Error: Failed to parse config file: digits must be positive
-```
-
 ### `allow_unrecognised`
 
-Allow markdown files that don't match HRID pattern.
+Allow markdown files that are not valid requirements.
 
 **Type**: Boolean
 
@@ -300,21 +242,22 @@ allow_unrecognised = true
 **allow_unrecognised = false** (default, strict):
 ```
 docs/
-├── config.toml
+├── .req/config.toml
 ├── USR-001.md     ← Loaded (valid HRID)
 ├── USR-002.md     ← Loaded (valid HRID)
 └── README.md      ← ERROR: Not a valid HRID
 ```
 
-Error during `req clean`:
+Error from any command that loads the requirements:
 ```
-Error: Unrecognised file: README.md
+Error: Failed to load requirements:
+  ./README.md (failed to read file: Expected frontmatter starting with '---')
 ```
 
 **allow_unrecognised = true** (permissive):
 ```
 docs/
-├── config.toml
+├── .req/config.toml
 ├── USR-001.md     ← Loaded (valid HRID)
 ├── USR-002.md     ← Loaded (valid HRID)
 └── README.md      ← Ignored (not a valid HRID)
@@ -352,16 +295,6 @@ allow_unrecognised = true  # Allow chapter1.md, README.md, etc.
 - Must be boolean
 - Case-sensitive: `true` or `false` (lowercase)
 
-**Errors**:
-
-Wrong case:
-```toml
-allow_unrecognised = True  # Wrong: uppercase
-```
-```
-Error: Failed to parse config file: invalid value
-```
-
 ### `subfolders_are_namespaces`
 
 Control whether subfolder paths contribute to requirement namespaces.
@@ -389,15 +322,9 @@ subfolders_are_namespaces = true
 **subfolders_are_namespaces = false** (default, filename-based):
 ```
 requirements/
-├── custom/folder/
-│   └── system-auth-REQ-001.md   → HRID: system-auth-REQ-001
-└── any/path/
-    └── payment-USR-002.md       → HRID: payment-USR-002
+├── system-auth-REQ-001.md
+└── payment-USR-002.md
 ```
-
-- **HRID**: Fully encoded in filename
-- **Folders**: Purely organizational, don't affect HRID
-- **Flexibility**: Move files freely without changing HRIDs
 
 **subfolders_are_namespaces = true** (path-based):
 ```
@@ -416,16 +343,14 @@ requirements/
 - **HRID Source**: Always from the markdown heading (e.g., `# system-auth-USR-002`)
 - **Canonical Path**: `namespace/KIND/ID.md` for new files
 - **Folder Structure**: Namespace segments → KIND directory → numeric filename
-- **Loading**: Files can exist anywhere; HRID read from heading content
+- **Loading**: Files can exist anywhere, but `req status` and `req validate` report those not at their canonical path
 - **Saving New Files**: Written to canonical path structure
-- **Existing Files**: Stay at their current location (no automatic migration)
+- **Existing Files**: Moved by `req sync --what paths`
 
 **Use Cases**:
 
 **Use `false` (default)**:
-- Maximum folder flexibility
-- Arbitrary organizational schemes
-- Frequent folder reorganization
+- A flat directory
 - Explicit namespaces in every filename
 
 **Use `true`**:
@@ -436,7 +361,7 @@ requirements/
 
 **Examples**:
 
-Filename-based (flexible organization):
+Filename-based:
 ```toml
 _version = "1"
 subfolders_are_namespaces = false
@@ -450,31 +375,11 @@ subfolders_are_namespaces = true
 
 **Migration**:
 
-To convert from filename-based to path-based:
-1. Set `subfolders_are_namespaces = true`
-2. Reorganize files to match namespace structure
-3. Rename files to remove namespace prefix
-
-To convert from path-based to filename-based:
-1. Move files and encode full HRID in filename
-2. Set `subfolders_are_namespaces = false`
-3. Optionally flatten directory structure
-
-See [Directory Structure](../configuration/directory-structure.md) for detailed migration guide.
+See [Changing layout](../configuration/directory-structure.md#changing-layout).
 
 **Validation**:
 - Must be boolean
 - Case-sensitive: `true` or `false` (lowercase)
-
-**Errors**:
-
-Wrong type:
-```toml
-subfolders_are_namespaces = "yes"  # Wrong: string instead of boolean
-```
-```
-Error: Failed to parse config file: invalid type: string, expected a bool
-```
 
 ## Minimal Configuration
 
@@ -547,68 +452,25 @@ digits = 4
 allow_unrecognised = false
 ```
 
-### Multi-Component System
-
-```toml
-_version = "1"
-allowed_kinds = [
-    "CORE-USR", "CORE-SYS",
-    "AUTH-USR", "AUTH-SYS",
-    "PAYMENT-USR", "PAYMENT-SYS",
-    "REPORTING-USR", "REPORTING-SYS"
-]
-digits = 3
-allow_unrecognised = false
-```
-
 ## Validation
 
 ### Parsing Errors
 
-**Missing _version**:
-```toml
-allowed_kinds = ["USR"]
+A file that is not valid stops every command, with an error that shows where the problem is. For example, if `_version` is missing:
 ```
-```
-Error: Failed to parse config file: missing field '_version'
-```
-
-**Invalid TOML syntax**:
-```toml
-_version = "1
-allowed_kinds = ["USR"]
-```
-```
-Error: Failed to parse config file: expected '"', got newline
+Error: Failed to load config ./.req/config.toml: Failed to parse config file: TOML parse error at line 1, column 1
+  |
+1 | allowed_kinds = ["USR"]
+  | ^
+missing field `_version`
 ```
 
-**Wrong type**:
-```toml
-_version = 1  # Should be string
-```
-```
-Error: Failed to parse config file: invalid type: integer, expected a string
-```
-
-**Unknown field** (future-proofing):
+**Unknown field**:
 ```toml
 _version = "1"
 unknown_field = "value"
 ```
-Currently allowed (forward compatibility), but may be rejected in strict mode.
-
-### Runtime Validation
-
-Configuration is loaded at:
-- `req create`
-- `req link`
-- `req clean`
-
-Errors reported immediately:
-```bash
-req clean
-# Error: Failed to load config: missing field '_version'
-```
+Unknown fields are ignored, so check the spelling of field names.
 
 ## Schema Evolution
 
@@ -621,36 +483,6 @@ Fields:
 - `allow_unrecognised` (optional)
 - `subfolders_are_namespaces` (optional)
 
-### Future Versions
-
-Planned fields (not yet implemented):
-
-**Version 2** (hypothetical):
-```toml
-_version = "2"
-
-# Existing fields
-allowed_kinds = ["USR", "SYS"]
-digits = 3
-allow_unrecognised = false
-
-# New fields
-[namespaces]
-required = true
-allowed = ["AUTH", "PAYMENT"]
-
-[review]
-auto_flag = true
-notify = "team@example.com"
-
-[coverage]
-minimum = 95
-```
-
-**Compatibility**:
-- Old Requiem: Rejects `_version = "2"` (unknown version)
-- New Requiem: Reads `_version = "1"` (backward compatible)
-
 ## Troubleshooting
 
 ### Config Not Recognized
@@ -658,13 +490,12 @@ minimum = 95
 **Problem**: Changes to `config.toml` don't take effect.
 
 **Solution**:
-- Ensure file is named exactly `config.toml` (lowercase, no extension)
-- Ensure file is in requirements root directory
+- Ensure the file is `.req/config.toml` in the requirements root directory
 - Verify TOML syntax with validator
 
 ### Parse Errors
 
-**Problem**: `Error: Failed to parse config file`
+**Problem**: `Failed to parse config file`
 
 **Diagnosis**:
 1. Check TOML syntax
@@ -675,7 +506,7 @@ minimum = 95
 **Solution**: Validate TOML:
 ```bash
 # Python
-python -c "import sys, toml; toml.load(open('config.toml'))"
+python -c "import sys, toml; toml.load(open('.req/config.toml'))"
 
 # Online validator
 # Copy config to https://www.toml-lint.com/
@@ -683,7 +514,7 @@ python -c "import sys, toml; toml.load(open('config.toml'))"
 
 ### Requirements Rejected
 
-**Problem**: `req create` fails with "Kind not in allowed list"
+**Problem**: `req create` fails with "kind 'TST' is not allowed"
 
 **Diagnosis**: Check `allowed_kinds` in config.
 
@@ -696,16 +527,12 @@ allowed_kinds = []  # Allow all kinds
 
 **Problem**: Valid requirement files not loaded.
 
-**Diagnosis**: Check filename matches HRID pattern.
-
-**Solution**:
-- Ensure filename is `{KIND}-{ID}.md`
-- Set `allow_unrecognised = false` to get error messages
+**Solution**: Run `req validate`, or set `allow_unrecognised = false` to get error messages.
 
 ## Summary
 
 **Configuration file**:
-- Location: `config.toml` in requirements root
+- Location: `.req/config.toml` in requirements root
 - Format: TOML
 - Optional: Uses defaults if absent
 

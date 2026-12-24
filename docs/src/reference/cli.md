@@ -13,6 +13,7 @@ Current command set for the `req` CLI. The default command is `status`.
 - `show` — pretty detail view of a single requirement
 - `validate` — health checks (file structure, paths, links, suspect links)
 - `complete` — generate a shell completion script
+- `export summary` — update the requirements list in an MdBook `SUMMARY.md`
 - `init`, `kind`, `rename`, `move`, `delete`, `config`
 
 ## Global Synopsis
@@ -69,7 +70,7 @@ req link <CHILD> <PARENT>
 req unlink <CHILD> <PARENT>
 ```
 
-Creates or removes parent-child relationships. Multiple parents per child are supported. `link` refuses to create a cycle. `unlink` also works when the requirements already contain a cycle, which other commands that load requirements refuse, except for `validate` (see [Cycle Detection](../advanced/cycles.md)).
+Creates or removes parent-child relationships. Multiple parents per child are supported. `link` refuses to create a cycle. `unlink` also works when the requirements already contain a cycle, which other commands that load requirements refuse, except for `validate` (see [Cycles](../working-with-requirements/linking.md#cycles)).
 
 ### review
 
@@ -79,7 +80,7 @@ req review --accept --child <HRID> --parent <HRID> [--dry-run] [--yes]
 req review --accept --all [--child <HRID>] [--parent <HRID>] [--kind <KIND>] [--dry-run] [--yes]
 ```
 
-Lists suspect links (fingerprint drift or missing parents). Exits `2` when suspects exist. Use `--accept` to update fingerprints after review, either for one link (`--child` and `--parent`) or for every suspect link matching the filters (`--all`). Add `--dry-run` to list the links without changing them. `req suspect` is a deprecated alias.
+Lists suspect links (fingerprint drift or missing parents). `--detail` adds paths and fingerprints, and `--format json` or `ndjson` gives machine-readable output. Exits `2` when suspects exist. Use `--accept` to update fingerprints after review, either for one link (`--child` and `--parent`) or for every suspect link matching the filters (`--all`). Add `--dry-run` to list the links without changing them. `req suspect` is a deprecated alias.
 
 Exit codes with `--accept`:
 
@@ -129,10 +130,10 @@ Filters by kind/namespace/tags/text. Relationship views include `parents`, `chil
 ### show
 
 ```
-req show <HRID> [--with-children] [--with-parents] [--output table|json]
+req show <HRID> [--with-content] [--edit] [--output pretty|json|markdown|raw]
 ```
 
-Displays a single requirement with parents/children and metadata. Options vary; use `--help` for full list.
+Displays a requirement's metadata, parents and children. `--with-content` adds the body, `--output raw` prints the file, and `--edit` opens it in `$EDITOR`.
 
 ### init
 
@@ -140,7 +141,7 @@ Displays a single requirement with parents/children and metadata. Options vary; 
 req init [--kinds <KIND>...]
 ```
 
-Creates `.req/config.toml` and `.req/templates/`. Adding kinds here is optional; you can also manage them later via `req kind`.
+Creates `.req/config.toml` and `.req/templates/`. `--kinds` adds an empty template for each kind, but does not register them; use [`req kind add`](#kind) for that.
 
 ### kind
 
@@ -157,6 +158,24 @@ Registers allowed kinds and optional descriptions in `.req/config.toml`. If no k
 - `req rename <HRID> <NEW_HRID>` — change the HRID, move the file to its canonical path, and update the parent HRID in its children
 - `req move <HRID> <PATH>` — move file to a new path, relative to the root; if the path changes the HRID, also update the parent HRID in its children. The path must be a `.md` file inside the root, outside `.req`, and give an HRID of an allowed kind
 - `req delete <HRID> [--cascade|--orphan] [--dry-run] [--yes]` — delete with safety flags
+
+### config
+
+```
+req config show
+req config get <KEY>
+req config set <KEY> <true|false>
+```
+
+Shows or changes `.req/config.toml`. `set` accepts `subfolders_are_namespaces` and `allow_unrecognised`; edit the file for other settings, and use `req kind` for kinds.
+
+### export summary
+
+```
+req export summary [--file <PATH>] [--check] [--quiet]
+```
+
+Updates the list of requirements in an MdBook `SUMMARY.md`. `--check` changes nothing and exits `2` if the list is out of date. See [Using with MdBook](../integration/mdbook.md#generated-navigation).
 
 ### complete
 

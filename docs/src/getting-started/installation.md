@@ -1,58 +1,24 @@
 # Installation
 
-Requiem is distributed as a Rust crate and can be installed using Cargo, Rust's package manager.
-
-## Prerequisites
-
-You'll need Rust installed on your system. If you don't have it yet:
-
-### Installing Rust
-
-Visit [rustup.rs](https://rustup.rs/) or run:
-
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
-
-After installation, verify Rust is available:
-
-```bash
-rustc --version
-cargo --version
-```
-
-## Installing Requiem
-
-### From crates.io
-
-Once Rust is installed, install Requiem using Cargo:
+Requiem is installed with Cargo, Rust's package manager. If you don't have it, [install Rust](https://rustup.rs/) first.
 
 ```bash
 cargo install requirements-manager
 ```
 
-This will download, compile, and install the `req` command-line tool.
+This installs the `req` command. Run it again to update.
 
-### From Source
-
-To install the latest development version from the GitHub repository:
+If a command in this guide is missing, the guide is newer than the release. Install the latest version from GitHub instead:
 
 ```bash
-cargo install --git https://github.com/danieleades/requirements-manager
+cargo install --git https://github.com/danieleades/requiem requirements-manager
 ```
 
-### Verify Installation
-
-Confirm Requiem is installed correctly:
+Check that it works, and see the available commands:
 
 ```bash
 req --version
-```
-
-You should see output like:
-
-```
-req 0.1.0
+req --help
 ```
 
 ## Shell Completions
@@ -110,40 +76,3 @@ cargo install requirements-manager --locked --features unstable-hrid-completion
 ```
 
 HRIDs come from the current directory, or from `--root` if the command includes it.
-
-## Getting Help
-
-To see all available commands:
-
-```bash
-req --help
-```
-
-For help with a specific command:
-
-```bash
-req create --help
-req link --help
-```
-
-## Updating Requiem
-
-To update to the latest version:
-
-```bash
-cargo install requirements-manager --force
-```
-
-The `--force` flag tells Cargo to reinstall even if a version is already present.
-
-## Uninstalling
-
-To remove Requiem:
-
-```bash
-cargo uninstall requirements-manager
-```
-
-## Next Steps
-
-Now that Requiem is installed, proceed to the [Quick Start Tutorial](./quick-start.md) to learn the basic commands.

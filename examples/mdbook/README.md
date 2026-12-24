@@ -1,6 +1,6 @@
 # MdBook
 
-Requiem can be used alongside MdBook. The only requirement is that files which are not requirements do not use filenames which have the same syntax as a Requiem human readable ID (HRID).
+Requiem can be used alongside MdBook. As `src/` also contains files that are not requirements, `src/.req/config.toml` sets `allow_unrecognised = true`.
 
 ## Generated Navigation
 
@@ -25,13 +25,13 @@ MdBook does not parse YAML frontmatter natively, so this example uses the [`mdbo
 
 ## Building the Example
 
-first install MdBook and the frontmatter preprocessor:
+First, install MdBook and the frontmatter preprocessor:
 
 ```sh
 cargo install mdbook mdbook-yml-header
 ```
 
-then build the book
+Then build the book:
 
 ```sh
 mdbook build

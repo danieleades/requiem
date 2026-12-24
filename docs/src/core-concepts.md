@@ -1,19 +1,35 @@
 # Core Concepts
 
-Requirements management is a discipline with well-established principles and practices. This chapter explores these concepts and shows how Requiem implements them.
+## Requirements
 
-Understanding these principles will help you:
+A requirement is a statement of something a system must do or be. In Requiem, each one is a markdown file with a title, a body and optional tags. See [Requirement File Format](./working-with-requirements/file-format.md).
 
-- Structure requirements effectively
-- Maintain traceability throughout the development lifecycle
-- Manage changes systematically
-- Collaborate effectively with stakeholders
+Every requirement has two identifiers:
 
-## Chapters
+- A **UUID**, which never changes. Links use it.
+- A **human-readable ID (HRID)**, such as `USR-001`, for people. It can be changed with `req rename` without breaking links.
 
-- **[Requirements Management Principles](./core-concepts/principles.md)** - Foundational concepts that underpin effective requirements management
-- **[Traceability](./core-concepts/traceability.md)** - How to track relationships between requirements, design, implementation, and tests
-- **[Change Management](./core-concepts/change-management.md)** - Managing requirement evolution and detecting impact
-- **[How Requiem Supports These Principles](./core-concepts/requiem-approach.md)** - Requiem's design decisions and how they enable best practices
+## Kinds
 
-Whether you're new to requirements management or an experienced practitioner, these chapters will ground you in the "why" behind Requiem's features.
+The letters before the number in an HRID are the requirement's **kind**. Kinds usually stand for levels of detail, for example:
+
+- `USR`: what users need
+- `SYS`: what the system must do to meet those needs
+
+You choose the kinds. See [Human-Readable IDs](./working-with-requirements/hrids.md).
+
+## Links
+
+A requirement can link to one or more **parents**: the requirements it helps to satisfy. For example, a logging requirement might serve both debugging and auditing needs:
+
+```
+USR-001 (Debugging) ─┐
+                     ├─ SYS-001 (Logging)
+USR-002 (Auditing)  ─┘
+```
+
+Links are stored in the child's file. They must not form a cycle. See [Linking Requirements](./working-with-requirements/linking.md).
+
+## Fingerprints and suspect links
+
+Each link stores a **fingerprint**: a hash of the parent's body and tags when the link was made or last reviewed. If the parent's body or tags change, the fingerprints no longer match and the link becomes **suspect**. This tells you to check whether the child is still correct. See [Reviewing Changes](./maintaining/review-workflows.md).

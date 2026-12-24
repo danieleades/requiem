@@ -1,14 +1,15 @@
 # Configuration File
 
-Requiem uses a TOML configuration file named `config.toml` in the root of your requirements directory to customize behavior.
+Requiem uses a TOML configuration file at `.req/config.toml` in your requirements directory to customize behavior.
 
 ## Location
 
-The configuration file must be named `config.toml` and placed in the root directory where your requirements are stored:
+The configuration file must be named `config.toml` and placed in the `.req` directory in the requirements root:
 
 ```
 my-requirements/
-├── config.toml       ← Configuration file
+├── .req/
+│   └── config.toml   ← Configuration file
 ├── USR-001.md
 ├── USR-002.md
 └── SYS-001.md
@@ -121,7 +122,7 @@ When `allowed_kinds` is non-empty, attempting to create a requirement with a dis
 
 ```bash
 $ req create INVALID
-Error: Kind 'INVALID' is not in the allowed list
+Error: kind 'INVALID' is not allowed (allowed kinds: USR, SYS)
 ```
 
 ### `digits` (optional)
@@ -183,17 +184,16 @@ allow_unrecognised = false
 
 **Default**: `false`
 
-**Purpose**: Controls whether markdown files that don't match the HRID pattern are allowed in the requirements directory.
+**Purpose**: Controls whether markdown files that are not valid requirements are allowed in the requirements directory.
 
 **Behavior**:
 
 **`false` (default - strict mode)**:
-- Only files matching the HRID pattern (e.g., `USR-001.md`) are allowed
-- Any other `.md` file causes an error during loading
+- Any `.md` file that is not a valid requirement causes an error during loading
 - Ensures clean, requirements-only directory
 
 **`true` (permissive mode)**:
-- Files with non-HRID names are silently ignored
+- Files that are not valid requirements are ignored
 - Useful when requirements live alongside other documentation
 
 **When to use `true`**:
@@ -201,8 +201,8 @@ allow_unrecognised = false
 **Integration with documentation tools**:
 ```
 docs/
-├── config.toml          ← allow_unrecognised = true
-├── introduction.md      ← Ignored (not an HRID)
+├── .req/config.toml     ← allow_unrecognised = true
+├── introduction.md      ← Ignored
 ├── architecture.md      ← Ignored
 ├── USR-001.md          ← Loaded as requirement
 └── USR-002.md          ← Loaded as requirement
@@ -221,12 +221,12 @@ project-docs/
 **When to use `false` (default)**:
 - Dedicated requirements directory
 - Strict separation between requirements and other docs
-- Catch typos (e.g., `US-001.md` instead of `USR-001.md`)
 
 **Error example with `allow_unrecognised = false`**:
 ```bash
-$ req clean
-Error: Unrecognised file: README.md
+$ req status
+Error: Failed to load requirements:
+  ./README.md (failed to read file: Expected frontmatter starting with '---')
 ```
 
 ## Configuration Strategy
@@ -268,24 +268,10 @@ allow_unrecognised = true  # Mixed with other docs
 
 ## Validation
 
-Validate your configuration by running:
+Every command reports an error if the configuration is invalid. To show the settings in use:
 
 ```bash
-req clean
-```
-
-This loads all requirements and reports configuration-related errors.
-
-**Successful validation**:
-```bash
-$ req clean
-# No output = success
-```
-
-**Configuration error**:
-```bash
-$ req clean
-Error: Failed to parse config file: missing field '_version'
+req config show
 ```
 
 ## Configuration Examples
@@ -320,34 +306,17 @@ digits = 3
 allow_unrecognised = false
 ```
 
-### Multi-Component System
-
-```toml
-_version = "1"
-
-# Component-prefixed kinds
-allowed_kinds = [
-    "USR",           # Cross-cutting user requirements
-    "AUTH-SYS",      # Authentication subsystem
-    "PAY-SYS",       # Payment subsystem
-    "REPORT-SYS",    # Reporting subsystem
-]
-
-digits = 3
-allow_unrecognised = false
-```
-
 ## Troubleshooting
 
 ### Config file not recognized
 
 **Problem**: Changes to `config.toml` don't take effect.
 
-**Solution**: Ensure the file is named exactly `config.toml` (lowercase, no extra extensions) and is in the requirements root directory.
+**Solution**: Ensure the file is named exactly `config.toml` (lowercase, no extra extensions) and is in the `.req` directory of the requirements root.
 
 ### Parse errors
 
-**Problem**: `Error: Failed to parse config file`
+**Problem**: `Failed to parse config file`
 
 **Solution**: Validate TOML syntax:
 - Strings must be quoted: `_version = "1"`, not `_version = 1`
@@ -365,17 +334,7 @@ Use a TOML validator or linter if needed.
 2. Check `allow_unrecognised` - set to `true` if mixing requirements with other docs
 3. Check requirement files for YAML formatting errors or missing required fields
 
-## Future Configuration Options
-
-Planned configuration options (not yet implemented):
-
-- **`namespace_separator`**: Customize the separator in namespaced HRIDs
-- **`require_namespaces`**: Enforce namespace usage
-- **`max_parents`**: Limit number of parent requirements
-- **`tag_validation`**: Restrict allowed tag values
-- **`review_policies`**: Configure review workflow behavior
-
 ## Next Steps
 
 - Learn about [Directory Structure](./directory-structure.md) for organizing requirements
-- Understand [Namespaces](./namespaces.md) for large projects
+- Understand [Namespaces](../working-with-requirements/hrids.md#namespaces) for large projects

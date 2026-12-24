@@ -1,74 +1,29 @@
 # Requiem
 
 [![codecov](https://codecov.io/gh/danieleades/requiem/graph/badge.svg?token=xZLcLKU4D8)](https://codecov.io/gh/danieleades/requiem)
-[![Continuous integration](https://github.com/danieleades/requirements/actions/workflows/CI.yml/badge.svg)](https://github.com/danieleades/requirements/actions/workflows/CI.yml)
+[![Continuous integration](https://github.com/danieleades/requiem/actions/workflows/CI.yml/badge.svg)](https://github.com/danieleades/requiem/actions/workflows/CI.yml)
 
-Requiem is a plain-text requirements management tool. It is a spiritual successor to [Doorstop](https://github.com/doorstop-dev/doorstop), but aims to-
+Requiem is a plain-text requirements management tool. It is a spiritual successor to [Doorstop](https://github.com/doorstop-dev/doorstop), but aims to:
 
 - be much, much faster
 - support multiple parents per requirement
-- integrate with existing plain-text documentation tools such as [Sphinx](https://github.com/sphinx-doc/sphinx) and [MdBook](https://github.com/rust-lang/mdBook).
+- integrate with existing plain-text documentation tools such as [Sphinx](https://github.com/sphinx-doc/sphinx) and [MdBook](https://github.com/rust-lang/mdBook)
 
-This project is in its early stages and not ready for production use yet. There will be bugs and errors in the documentation. Contributions are very welcome.
+This project is in its early stages and not ready for production use yet. Contributions are very welcome.
 
-This project also serves as an experiment in using structured specifications to drive AI agent based development workflows. To that end, this project also provides a Model Context Protocol (MCP) server in `req-mcp/` which exposes the project requirements to AI agents such as [Claude](https://claude.ai) and [GPT-4](https://openai.com). See `req-mcp/README.md` for details.
+It is also an experiment in using structured specifications to drive development with AI agents. The [MCP server](req-mcp/README.md) gives agents access to a project's requirements.
 
-Workspace layout:
-
-- `req-core`: domain and storage library (HRIDs, Directory, fingerprinting)
-- `req`: CLI binary (`req`)
-- `req-mcp`: Model Context Protocol server (discovery, lineage, and editing tools)
-- `docs/`: mdBook docs and the project's own requirements (`docs/src/requirements/`)
-
-Naming note:
-
-The name of the package is `requirements-manager`, but the name of this project is `Requiem` (a contraction). The tool is invoked on the command line as `req`.
+The package is named `requirements-manager`, the project is Requiem (a contraction), and the command is `req`.
 
 ## Features
 
-- [x] Manage requirements as Markdown with YAML frontmatter (UUIDs, timestamps, tags, parents)
-- [x] HRIDs stored in headings (Sphinx/MdBook friendly) with optional namespaces and configurable digit width
-- [x] Multiple parents per requirement with fingerprint-based suspect link detection
-- [x] Templates for new requirements in `.req/templates/` (matched by kind or namespace)
-- [x] Sync HRID drift and path drift (`req sync`), detailed path diagnostics (`req sync --apply`)
-- [x] Rich querying (`req list`, `req show`) with filters, relationship views, and machine-readable output
-- [x] Cycle detection, structural validation, and broken-reference checks (`req validate`)
-- [ ] Coverage reports; import/export in standard formats
-
-## File Format
-
-Requirements are stored as Markdown files with YAML frontmatter. The HRID (Human-Readable ID) appears as the first token in the document's title, making requirements compatible with Sphinx and MdBook:
-
-```markdown
----
-_version: '1'
-uuid: 12345678-1234-5678-1234-567812345678
-created: 2025-01-01T12:00:00Z
-tags:
-- api
-- auth
-parents:
-- uuid: parent-uuid-here
-  fingerprint: xxh3-128-hash-of-parent-content
-  hrid: USR-001
----
-# SYS-001 Authentication Service
-
-## Statement
-
-The system shall provide an authentication service...
-```
-
-Key features:
-- **HRID in title**: First token of the first heading (e.g., `# USR-001 Title`)
-- **UUID**: Immutable identifier for internal linking
-- **Fingerprinting**: xxHash3 128-bit hashes detect when parent requirements change
-- **Multiple parents**: Requirements can trace to multiple parent requirements
-
-## Documentation
-
-For comprehensive documentation, visit the [Requiem documentation site](https://danieleades.github.io/requirements/).
-If you're using an AI agent, see the MCP server guide in `req-mcp/README.md` to connect the project requirements directly to your client.
+- Requirements are markdown files with YAML frontmatter, UUIDs, tags and any number of parents
+- Links are flagged for review when a parent changes (`req review`)
+- Listing, filtering and relationship views, with JSON and CSV output (`req list`, `req show`)
+- Checks for cycles, broken links, invalid files and misplaced files (`req validate`)
+- Renaming that keeps links intact (`req rename`), and repair of out-of-date HRIDs and paths (`req sync`)
+- Templates for new requirements
+- Generated MdBook navigation (`req export summary`)
 
 ## Installation
 
@@ -76,50 +31,54 @@ If you're using an AI agent, see the MCP server guide in `req-mcp/README.md` to 
 cargo install requirements-manager
 ```
 
-## CLI
-
-The most up-to-date reference is available via `--help`:
+The commands below may be newer than the latest release. To install the development version:
 
 ```sh
-req --help
+cargo install --git https://github.com/danieleades/requiem requirements-manager
 ```
 
-Quick start:
+## Quick start
 
 ```sh
-# Initialize a repository (creates .req/config.toml and templates folder)
 req init
-
-# Register kinds (optional; skip if you allow all kinds)
-req kind add USR SYS
-
-# Create requirements (HRIDs are assigned automatically)
 req create USR --title "User Login" --body "Users shall be able to log in"
 req create SYS --parent USR-001 --title "Authentication Service"
-
-# Inspect and navigate
-req status               # default command: counts + suspect/path drift summary
-req list --view parents  # filter/list with relationship views
-req show USR-001         # pretty detail view
-
-# Review fingerprint drift (parents changed since linking)
-req review               # exits 2 if suspects exist
-req review --accept --all --yes
-
-# Keep metadata tidy
-req sync                 # update stored parent HRIDs
-req sync --what paths    # move files to canonical locations
-req validate             # checks file structure, paths, links and suspect links
+req list --view tree
+req validate
 ```
 
-## Project Requirements (Dogfooding)
+See the [documentation](https://danieleades.github.io/requiem/) for a guide, or `req --help` for all commands.
 
-This repository manages its own requirements under `docs/src/requirements/`. Common tasks:
+A requirement looks like this:
+
+```markdown
+---
+_version: '1'
+uuid: 81e63bac-4035-47b5-b273-ac13e47a2ff6
+created: 2025-07-22T13:14:40.510075462Z
+tags:
+- auth
+parents:
+- uuid: 4bfeb7d5-d168-44a7-b0f1-e292c1c89b9a
+  fingerprint: e533784ff58c16cbf08e436cb06f09e0
+  hrid: USR-001
+---
+# SYS-001 Authentication Service
+
+The system shall provide an authentication service.
+```
+
+## Development
+
+- `req-core`: domain and storage library
+- `req`: the `req` command-line tool
+- `req-mcp`: Model Context Protocol server
+- `docs/`: the MdBook guide, which includes this project's own requirements in `docs/src/requirements/`
+
+Requiem manages its own requirements:
 
 ```sh
-cargo run -r -- -r docs/src/requirements status
-cargo run -r -- -r docs/src/requirements list
-cargo run -r -- -r docs/src/requirements review
+cargo run --bin req -- -r docs/src/requirements status
 ```
 
 ---
