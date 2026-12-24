@@ -5,15 +5,13 @@ on:
 
 name: Continuous integration
 
-# Pushing to a pull request cancels its outdated run. Runs on main always
-# finish, since they fill the caches that pull requests use.
+# Cancel outdated pull request runs, but never runs on main.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
-  # Formatting and lints depend on nightly-only features whose output changes
-  # between nightlies, so pin the toolchain used for them.
+  # Pinned because rustfmt and clippy output changes between nightlies.
   # renovate: datasource=rust-version depName=rust-nightly
   RUST_NIGHTLY_VERSION: nightly-2026-12-22
 
@@ -53,8 +51,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_NIGHTLY_VERSION }}
           components: clippy
-          # Leave lint levels to Cargo.toml, so that results match local runs.
-          # The other jobs use the action's default, which fails on warnings.
+          # Lint levels are set in Cargo.toml.
           build-warnings: warn
       - uses: actions-rs-plus/clippy-check@v2.8.1
         with:
