@@ -82,7 +82,7 @@ pub fn hrid_from_path(
 
     let path_without_ext = relative_path.with_extension("");
 
-    if config.subfolders_are_namespaces {
+    if config.subfolders_are_namespaces() {
         // Path-based: parse namespace/KIND/ID
         let components: Vec<_> = path_without_ext.components().collect();
 
@@ -213,7 +213,7 @@ mod tests {
         let root = PathBuf::from("/root");
         let path = root.join("SYSTEM-AUTH-REQ-001.md");
         let mut config = crate::domain::Config::default();
-        config.subfolders_are_namespaces = false;
+        config.set_subfolders_are_namespaces(false);
 
         let hrid = hrid_from_path(&path, &root, &config).unwrap();
         assert_eq!(hrid.display(3).to_string(), "SYSTEM-AUTH-REQ-001");
@@ -224,7 +224,7 @@ mod tests {
         let root = PathBuf::from("/root");
         let path = root.join("SYSTEM/AUTH/REQ/001.md");
         let mut config = crate::domain::Config::default();
-        config.subfolders_are_namespaces = true;
+        config.set_subfolders_are_namespaces(true);
 
         let hrid = hrid_from_path(&path, &root, &config).unwrap();
         assert_eq!(hrid.display(3).to_string(), "SYSTEM-AUTH-REQ-001");
@@ -235,7 +235,7 @@ mod tests {
         let root = PathBuf::from("/root");
         let path = root.join("REQ/001.md");
         let mut config = crate::domain::Config::default();
-        config.subfolders_are_namespaces = true;
+        config.set_subfolders_are_namespaces(true);
 
         let hrid = hrid_from_path(&path, &root, &config).unwrap();
         assert_eq!(hrid.display(3).to_string(), "REQ-001");
@@ -246,7 +246,7 @@ mod tests {
         let root = PathBuf::from("/root");
         let path = root.join("auth/api/SYS/001.md");
         let mut config = crate::domain::Config::default();
-        config.subfolders_are_namespaces = true;
+        config.set_subfolders_are_namespaces(true);
 
         let hrid = hrid_from_path(&path, &root, &config).unwrap();
         assert_eq!(hrid.display(3).to_string(), "auth-api-SYS-001");
@@ -257,7 +257,7 @@ mod tests {
         let root = PathBuf::from("/root");
         let path = root.join("auth-api-SYS-001.md");
         let mut config = crate::domain::Config::default();
-        config.subfolders_are_namespaces = false;
+        config.set_subfolders_are_namespaces(false);
 
         let hrid = hrid_from_path(&path, &root, &config).unwrap();
         assert_eq!(hrid.display(3).to_string(), "auth-api-SYS-001");
@@ -278,7 +278,7 @@ mod tests {
         let root = PathBuf::from("/root");
         let path = root.join("REQ/invalid.md");
         let mut config = crate::domain::Config::default();
-        config.subfolders_are_namespaces = true;
+        config.set_subfolders_are_namespaces(true);
 
         let result = hrid_from_path(&path, &root, &config);
         assert!(result.is_err());
@@ -306,7 +306,7 @@ mod tests {
 
         let path = construct_path_from_hrid(&root, &original_hrid, true, 3);
         let mut config = crate::domain::Config::default();
-        config.subfolders_are_namespaces = true;
+        config.set_subfolders_are_namespaces(true);
 
         let parsed_hrid = hrid_from_path(&path, &root, &config).unwrap();
         assert_eq!(

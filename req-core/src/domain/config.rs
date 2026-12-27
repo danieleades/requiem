@@ -41,8 +41,13 @@ pub struct Config {
     ///   Example: `system/auth/REQ-001.md` -> HRID is `system-auth-REQ-001`
     ///   Example: `system/auth/USR/001.md` -> HRID is `system-auth-USR-001`
     ///   (The format is inferred: numeric filename means KIND in parent folder)
-    pub subfolders_are_namespaces: bool,
+    subfolders_are_namespaces: bool,
 }
+
+/// The number of digits is out of range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("digits must be from 1 to 9, not {0}")]
+pub struct InvalidDigits(pub usize);
 
 impl Default for Config {
     fn default() -> Self {
@@ -91,9 +96,23 @@ impl Config {
         self.allowed_kinds.is_empty() || self.allowed_kinds.iter().any(|k| k == kind)
     }
 
+    /// Whether subfolder paths contribute to the namespace of requirements.
+    #[must_use]
+    pub const fn subfolders_are_namespaces(&self) -> bool {
+        self.subfolders_are_namespaces
+    }
+
     /// Sets the number of digits for padding HRID IDs.
-    pub const fn set_digits(&mut self, digits: usize) {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the number is not from 1 to 9.
+    pub fn set_digits(&mut self, digits: usize) -> Result<(), InvalidDigits> {
+        if !(1..=9).contains(&digits) {
+            return Err(InvalidDigits(digits));
+        }
         self.digits = digits;
+        Ok(())
     }
 
     /// Sets the `subfolders_are_namespaces` configuration option.
@@ -173,6 +192,19 @@ pub struct KindMetadata {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn digits_must_be_from_1_to_9() {
+        let mut config = Config::default();
+        for digits in [0, 10] {
+            assert_eq!(config.set_digits(digits), Err(InvalidDigits(digits)));
+        }
+        assert_eq!(config, Config::default());
+        for digits in [1, 9] {
+            config.set_digits(digits).unwrap();
+            assert_eq!(config.digits(), digits);
+        }
+    }
 
     #[test]
     fn set_kind_description_adds_and_removes_metadata() {

@@ -7,7 +7,7 @@ pub mod requirement;
 pub use requirement::Requirement;
 
 pub mod config;
-pub use config::{Config, KindMetadata};
+pub use config::{Config, InvalidDigits, KindMetadata};
 
 pub mod hrid;
 pub use hrid::{Error as HridError, FormattedHrid, Hrid};

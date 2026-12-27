@@ -8,7 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::write_atomically;
-use crate::domain::Config;
+use crate::domain::{Config, InvalidDigits};
 
 /// The path of the configuration file in a store.
 #[must_use]
@@ -68,7 +68,7 @@ pub fn load_config(root: &Path) -> Result<Config, ConfigError> {
 }
 
 fn parse(content: &str) -> Result<Config, toml::de::Error> {
-    toml::from_str::<Versions>(content).map(Config::from)
+    Config::try_from(toml::from_str::<Versions>(content)?).map_err(serde::de::Error::custom)
 }
 
 /// Save the configuration of the store at `root`, creating `.req` if needed.
@@ -120,8 +120,10 @@ enum Versions {
     },
 }
 
-impl From<Versions> for Config {
-    fn from(versions: Versions) -> Self {
+impl TryFrom<Versions> for Config {
+    type Error = InvalidDigits;
+
+    fn try_from(versions: Versions) -> Result<Self, Self::Error> {
         let Versions::V1 {
             allowed_kinds,
             digits,
@@ -130,7 +132,7 @@ impl From<Versions> for Config {
         } = versions;
 
         let mut config = Self::default();
-        config.set_digits(digits);
+        config.set_digits(digits)?;
         config.set_subfolders_are_namespaces(subfolders_are_namespaces);
         for entry in allowed_kinds {
             match entry {
@@ -143,7 +145,7 @@ impl From<Versions> for Config {
                 }
             }
         }
-        config
+        Ok(config)
     }
 }
 
@@ -167,7 +169,7 @@ impl From<&Config> for Versions {
             allowed_kinds: serialized_kinds,
             digits: config.digits(),
             allow_invalid: false, // No longer used
-            subfolders_are_namespaces: config.subfolders_are_namespaces,
+            subfolders_are_namespaces: config.subfolders_are_namespaces(),
         }
     }
 }
@@ -220,7 +222,7 @@ subfolders_are_namespaces = true
             &["USR".to_string(), "SYS".to_string()]
         );
         assert_eq!(config.digits(), 4);
-        assert!(config.subfolders_are_namespaces);
+        assert!(config.subfolders_are_namespaces());
     }
 
     #[test]
@@ -240,6 +242,16 @@ subfolders_are_namespaces = true
         std::fs::create_dir(&path).unwrap();
         let error = load_config(tmp.path()).unwrap_err();
         assert!(matches!(error, ConfigError::Read { .. }));
+    }
+
+    #[test]
+    fn digits_out_of_range_are_an_error() {
+        let tmp = store("_version = \"1\"\ndigits = 20\n");
+        let error = load_config(tmp.path()).unwrap_err().to_string();
+        assert!(
+            error.contains("digits must be from 1 to 9, not 20"),
+            "{error}"
+        );
     }
 
     #[cfg(unix)]
@@ -280,7 +292,7 @@ allowed_kinds = ["usr", { kind = "sys", description = "System" }]
 
         let mut config = Config::default();
         config.add_kind("USR");
-        config.subfolders_are_namespaces = true;
+        config.set_subfolders_are_namespaces(true);
         save_config(tmp.path(), &config).unwrap();
 
         let loaded = load_config(tmp.path()).unwrap();

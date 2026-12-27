@@ -75,7 +75,7 @@ impl Directory {
         crate::storage::construct_path_from_hrid(
             &self.root,
             hrid,
-            self.config.subfolders_are_namespaces,
+            self.config.subfolders_are_namespaces(),
             self.config.digits(),
         )
     }
