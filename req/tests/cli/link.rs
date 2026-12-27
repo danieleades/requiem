@@ -18,3 +18,15 @@ fn unknown_requirements_are_named_in_the_error() {
         assert!(stderr.contains(message), "{stderr}");
     }
 }
+
+#[test]
+fn saved_parent_hrids_use_the_configured_digits() {
+    let tmp = TempDir::new().unwrap();
+    req_ok(tmp.path(), &["config", "set", "digits", "4"]);
+    req_ok(tmp.path(), &["create", "USR", "--title", "A"]);
+    req_ok(tmp.path(), &["create", "SYS", "--title", "B"]);
+    req_ok(tmp.path(), &["link", "SYS-1", "USR-1"]);
+
+    let child = std::fs::read_to_string(tmp.path().join("SYS-0001.md")).unwrap();
+    assert!(child.contains("hrid: USR-0001\n"), "{child}");
+}

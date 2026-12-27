@@ -191,7 +191,7 @@ USR-100  # Expands beyond 2 digits when needed
 **Parsing**:
 - Requirements can have any number of digits when parsing
 - `USR-1`, `USR-01`, `USR-001` all parse as ID 1
-- Display/creation uses configured padding
+- Displaying and saving use the configured padding
 
 **Recommendations**:
 - `digits = 3`: < 1000 requirements per kind (most projects)
