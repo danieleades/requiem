@@ -14,8 +14,8 @@ use yaml_serde::Mapping;
 use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
 use crate::{
     Requirement,
-    domain::{Hrid, Tree, TreeInsertError},
-    storage::{ConfigError, LoadError, MarkdownRequirement, load_config},
+    domain::{Config, Hrid, Tree, TreeInsertError},
+    storage::{ConfigError, LoadError, MarkdownRequirement, construct_path_from_hrid, load_config},
 };
 
 /// Error type for directory loading operations.
@@ -144,6 +144,40 @@ impl Directory {
     /// Returns an error in the same cases as [`Self::new`], except for cycles.
     pub fn new_allowing_cycles(root: PathBuf) -> Result<Self, DirectoryLoadError> {
         load(root)?.into_strict()
+    }
+}
+
+/// A requirement read without the rest of its store.
+pub struct Preview {
+    /// The requirement. Its parents may have outdated HRIDs.
+    pub requirement: Requirement,
+    /// The path it was read from.
+    pub path: PathBuf,
+    /// The store's configuration.
+    pub config: Config,
+}
+
+impl Directory {
+    /// Reads one requirement from its canonical path, without loading the
+    /// others.
+    ///
+    /// Returns `None` if it isn't there. Problems elsewhere in the store, such
+    /// as another file with the same HRID, are not detected.
+    #[must_use]
+    pub fn preview(root: &Path, hrid: &Hrid) -> Option<Preview> {
+        let config = load_config(root).ok()?;
+        let path = construct_path_from_hrid(
+            root,
+            hrid,
+            config.subfolders_are_namespaces(),
+            config.digits(),
+        );
+        let (requirement, path) = load_requirement(&path).ok()??;
+        (requirement.hrid() == hrid).then_some(Preview {
+            requirement,
+            path,
+            config,
+        })
     }
 }
 
