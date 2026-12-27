@@ -1,11 +1,8 @@
 //! The `req config` command: show or modify repository configuration.
 
-// TODO: this approach is brittle and difficult to maintain. Consider using a
-// more robust approach, potentially a proc macro which generates
-// setters/getters and enumerates options from the actual Config struct.
-
 use std::path::Path;
 
+use req_core::Config;
 use tracing::instrument;
 
 use crate::cli::terminal::Colorize;
@@ -44,10 +41,11 @@ enum ConfigCommand {
     ///
     /// Examples:
     ///   req config set `subfolders_are_namespaces` true
+    ///   req config set digits 4
     Set {
         /// Configuration key to set
         ///
-        /// Settable keys: `subfolders_are_namespaces`
+        /// Settable keys: `subfolders_are_namespaces`, digits
         key: String,
 
         /// Value to set
@@ -59,136 +57,93 @@ impl Command {
     #[instrument]
     pub fn run(self, root: &Path) -> anyhow::Result<()> {
         let config_path = root.join(".req/config.toml");
+        let mut config = if config_path.exists() {
+            Config::load(&config_path).map_err(|e| anyhow::anyhow!("{e}"))?
+        } else {
+            Config::default()
+        };
 
         match self.command {
-            ConfigCommand::Show => Self::show_config(&config_path),
-            ConfigCommand::Get { key } => Self::get_config(&config_path, &key),
-            ConfigCommand::Set { key, value } => Self::set_config(&config_path, &key, &value),
-        }
-    }
-
-    fn show_config(config_path: &std::path::Path) -> anyhow::Result<()> {
-        let config = if config_path.exists() {
-            req_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
-        } else {
-            req_core::Config::default()
-        };
-
-        println!("Configuration:");
-        println!(
-            "  subfolders_are_namespaces: {} ({})",
-            config.subfolders_are_namespaces,
-            if config.subfolders_are_namespaces {
-                "path mode".dim()
-            } else {
-                "filename mode".dim()
-            }
-        );
-        println!("  digits: {}", config.digits());
-        if config.allowed_kinds().is_empty() {
-            println!("  allowed_kinds: {} (all kinds allowed)", "[]".dim());
-        } else {
-            println!("  allowed_kinds: {:?}", config.allowed_kinds());
-        }
-        Ok(())
-    }
-
-    fn get_config(config_path: &std::path::Path, key: &str) -> anyhow::Result<()> {
-        let config = if config_path.exists() {
-            req_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
-        } else {
-            req_core::Config::default()
-        };
-
-        match key {
-            "subfolders_are_namespaces" => {
-                println!("{}", config.subfolders_are_namespaces);
-            }
-            "digits" => {
-                println!("{}", config.digits());
-            }
-            "allowed_kinds" => {
-                if config.allowed_kinds().is_empty() {
-                    println!("[]");
-                } else {
-                    for kind in config.allowed_kinds() {
-                        println!("{kind}");
-                    }
-                }
-            }
-            _ => {
-                anyhow::bail!(
-                    "Unknown configuration key: '{key}'\n\nAvailable keys:\n  \
-                     subfolders_are_namespaces\n  digits\n  allowed_kinds",
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn set_config(config_path: &std::path::Path, key: &str, value: &str) -> anyhow::Result<()> {
-        let mut config = if config_path.exists() {
-            req_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
-        } else {
-            req_core::Config::default()
-        };
-
-        match key {
-            "subfolders_are_namespaces" => {
-                let bool_value = parse_bool(value)?;
-                config.set_subfolders_are_namespaces(bool_value);
+            ConfigCommand::Show => show(&config),
+            ConfigCommand::Get { key } => get(&config, &key)?,
+            ConfigCommand::Set { key, value } => {
+                let message = set(&mut config, &key, &value)?;
                 config
-                    .save(config_path)
+                    .save(&config_path)
                     .map_err(|e| anyhow::anyhow!("{e}"))?;
-
-                println!(
-                    "{}",
-                    format!(
-                        "Directory mode: {}",
-                        if bool_value {
-                            "path-based"
-                        } else {
-                            "filename-based"
-                        }
-                    )
-                    .success()
-                );
-
-                if bool_value {
-                    println!("\n{}", "Path-based mode:".info());
-                    println!(
-                        "  • Filenames inside namespace folders should contain KIND-ID (e.g., \
-                         USR/003.md)."
-                    );
-                    println!(
-                        "  • You will need to manually reorganize existing files to match the new \
-                         structure."
-                    );
-                } else {
-                    println!("\n{}", "Filename-based mode:".info());
-                    println!("  • Namespaces will no longer be inferred from folders.");
-                    println!("  • Full HRID must be in filename (e.g., system-auth-USR-003.md).");
-                }
-
-                println!(
-                    "\n{}",
-                    "See docs/src/requirements/SPC-004.md for migration guide"
-                        .to_string()
-                        .dim()
-                );
-            }
-            _ => {
-                return Err(anyhow::anyhow!(
-                    "Unknown configuration key: '{key}'\nSupported keys: subfolders_are_namespaces",
-                ));
+                println!("{}", message.success());
+                println!("Run 'req sync --what paths' to move any files that are now misplaced.");
             }
         }
         Ok(())
     }
 }
 
-fn parse_bool(value: &str) -> anyhow::Result<bool> {
-    value
-        .parse()
-        .map_err(|_| anyhow::anyhow!("Value must be 'true' or 'false'"))
+fn show(config: &Config) {
+    println!("Configuration:");
+    println!(
+        "  subfolders_are_namespaces: {} ({})",
+        config.subfolders_are_namespaces,
+        if config.subfolders_are_namespaces {
+            "path mode".dim()
+        } else {
+            "filename mode".dim()
+        }
+    );
+    println!("  digits: {}", config.digits());
+    if config.allowed_kinds().is_empty() {
+        println!("  allowed_kinds: {} (all kinds allowed)", "[]".dim());
+    } else {
+        println!("  allowed_kinds: {:?}", config.allowed_kinds());
+    }
+}
+
+fn get(config: &Config, key: &str) -> anyhow::Result<()> {
+    match key {
+        "subfolders_are_namespaces" => println!("{}", config.subfolders_are_namespaces),
+        "digits" => println!("{}", config.digits()),
+        "allowed_kinds" if config.allowed_kinds().is_empty() => println!("[]"),
+        "allowed_kinds" => {
+            for kind in config.allowed_kinds() {
+                println!("{kind}");
+            }
+        }
+        _ => anyhow::bail!(
+            "Unknown configuration key: '{key}'\nAvailable keys: subfolders_are_namespaces, \
+             digits, allowed_kinds"
+        ),
+    }
+    Ok(())
+}
+
+/// Change a setting and return a message that describes the change.
+fn set(config: &mut Config, key: &str, value: &str) -> anyhow::Result<String> {
+    match key {
+        "subfolders_are_namespaces" => {
+            let value = value
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Value must be 'true' or 'false'"))?;
+            config.set_subfolders_are_namespaces(value);
+            Ok(if value {
+                "Directory mode: path-based (namespaces are folders, as in system/USR/003.md)"
+            } else {
+                "Directory mode: filename-based (the full HRID is in the filename, as in \
+                 system-USR-003.md)"
+            }
+            .to_string())
+        }
+        "digits" => {
+            let digits = value
+                .parse()
+                .ok()
+                .filter(|digits| (1..=9).contains(digits))
+                .ok_or_else(|| anyhow::anyhow!("Value must be a number from 1 to 9"))?;
+            config.set_digits(digits);
+            Ok(format!("Digits: {digits}"))
+        }
+        "allowed_kinds" => anyhow::bail!("Use 'req kind' to change the allowed kinds"),
+        _ => anyhow::bail!(
+            "Unknown configuration key: '{key}'\nSupported keys: subfolders_are_namespaces, digits"
+        ),
+    }
 }

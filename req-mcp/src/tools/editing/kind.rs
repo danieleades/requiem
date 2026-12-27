@@ -1,7 +1,5 @@
 //! Add requirement kinds and describe them.
 
-use std::fs;
-
 use req_core::domain::hrid::KindString;
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
@@ -66,15 +64,7 @@ pub async fn create_requirement_kind(
                 ));
             }
 
-            let config_dir = directory.root().join(".req");
-            fs::create_dir_all(&config_dir).map_err(|error| {
-                McpError::internal_error(
-                    "failed to ensure .req directory",
-                    Some(json!({ "path": config_dir, "reason": error.to_string() })),
-                )
-            })?;
-
-            let config_path = config_dir.join("config.toml");
+            let config_path = directory.root().join(".req/config.toml");
             config.save(&config_path).map_err(|reason| {
                 McpError::internal_error(
                     "failed to write config.toml",

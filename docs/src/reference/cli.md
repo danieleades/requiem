@@ -165,9 +165,10 @@ Registers allowed kinds and optional descriptions in `.req/config.toml`. If no k
 req config show
 req config get <KEY>
 req config set subfolders_are_namespaces <true|false>
+req config set digits <1-20>
 ```
 
-Shows or changes `.req/config.toml`. Only `subfolders_are_namespaces` can be set; edit the file for other settings, and use `req kind` for kinds.
+Shows or changes `.req/config.toml`. After a change, `req sync --what paths` moves files that are now misplaced. Use `req kind` for kinds.
 
 ### export summary
 
