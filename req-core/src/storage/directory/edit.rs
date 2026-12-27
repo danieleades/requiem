@@ -1076,11 +1076,12 @@ mod tests {
 
         // The stored values match what a reload from disk produces.
         let view = dir.find_by_hrid(req.hrid()).unwrap();
-        let (in_memory_title, in_memory_body) = (view.title.to_string(), view.body.to_string());
+        let (in_memory_title, in_memory_body) =
+            (view.content.title.clone(), view.content.body.clone());
         let reloaded = Directory::new(dir.root.clone()).unwrap();
         let reloaded_view = reloaded.find_by_hrid(req.hrid()).unwrap();
-        assert_eq!(reloaded_view.title, in_memory_title);
-        assert_eq!(reloaded_view.body, in_memory_body);
+        assert_eq!(reloaded_view.content.title, in_memory_title);
+        assert_eq!(reloaded_view.content.body, in_memory_body);
         assert_eq!(in_memory_title, "Padded title");
         assert_eq!(in_memory_body, "Padded body");
     }

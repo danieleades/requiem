@@ -320,9 +320,8 @@ created: 2025-07-14T07:15:00Z
         tree.insert(requirement).unwrap();
 
         for requirement in [
-            tree.get_requirement(uuid).unwrap(),
-            tree.requirement(uuid).unwrap().to_requirement(),
-            tree.iter().next().unwrap().to_requirement(),
+            tree.requirement(uuid).unwrap().into_requirement(),
+            tree.iter().next().unwrap().into_requirement(),
         ] {
             let mut bytes = vec![];
             MarkdownRequirement::from(requirement)

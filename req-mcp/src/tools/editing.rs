@@ -82,9 +82,9 @@ fn requirement_details(
 
     Ok(RequirementDetails {
         hrid: ReqMcpServer::format_hrid(hrid, digits),
-        title: view.title.to_string(),
-        body: view.body.to_string(),
-        tags: view.tags.iter().cloned().collect(),
+        title: view.content.title.clone(),
+        body: view.content.body.clone(),
+        tags: view.content.tags.iter().cloned().collect(),
         parents,
         children,
     })

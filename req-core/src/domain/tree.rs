@@ -172,34 +172,6 @@ impl Tree {
         self.hrids.get(&uuid)
     }
 
-    /// Retrieves a requirement by UUID as an owned Requirement.
-    ///
-    /// This is more efficient than calling `requirement().to_requirement()`
-    /// when you need an owned Requirement, as it avoids creating the
-    /// intermediate view.
-    #[must_use]
-    pub fn get_requirement(&self, uuid: Uuid) -> Option<Requirement> {
-        let data = self.requirements.get(&uuid)?;
-        let hrid = self.hrids.get(&uuid)?;
-
-        let parents = self.parent_links(uuid).into_iter().collect();
-
-        Some(Requirement {
-            content: crate::domain::requirement::Content {
-                title: data.title.clone(),
-                body: data.body.clone(),
-                tags: data.tags.clone(),
-            },
-            metadata: crate::domain::requirement::Metadata {
-                uuid,
-                hrid: hrid.clone(),
-                created: data.created,
-                parents,
-                extra_fields: data.extra_fields.clone(),
-            },
-        })
-    }
-
     /// Updates the content of the requirement with the given UUID.
     ///
     /// Fields passed as `None` are left unchanged. Returns `None` when no
@@ -212,42 +184,28 @@ impl Tree {
         body: Option<String>,
         tags: Option<BTreeSet<String>>,
     ) -> Option<bool> {
-        let data = self.requirements.get_mut(&uuid)?;
+        let content = &mut self.requirements.get_mut(&uuid)?.content;
 
         // `|` rather than `||`, so that every field is updated.
         Some(
-            replace_if_changed(&mut data.title, title)
-                | replace_if_changed(&mut data.body, body)
-                | replace_if_changed(&mut data.tags, tags),
+            replace_if_changed(&mut content.title, title)
+                | replace_if_changed(&mut content.body, body)
+                | replace_if_changed(&mut content.tags, tags),
         )
     }
 
     /// Retrieves a requirement by UUID as a borrowed view.
-    ///
-    /// Note: Since UUID is passed by value, we need to find a way to get a
-    /// reference to it. The UUID is stored as a key in the requirements
-    /// `HashMap`.
     #[must_use]
     pub fn requirement(&self, uuid: Uuid) -> Option<RequirementView<'_>> {
-        let data = self.requirements.get(&uuid)?;
-        let hrid = self.hrids.get(&uuid)?;
-
-        let parents = self.parent_links(uuid);
-        let children = self.child_uuids(uuid);
-
-        // Get a reference to the UUID from the requirements HashMap key
-        // This is safe because we know it exists (we just got data from it)
-        let uuid_ref = self.requirements.get_key_value(&uuid)?.0;
+        let (uuid, data) = self.requirements.get_key_value(&uuid)?;
 
         Some(RequirementView {
-            uuid: uuid_ref,
-            hrid,
+            uuid,
+            hrid: self.hrids.get(uuid)?,
             created: &data.created,
-            title: &data.title,
-            body: &data.body,
-            tags: &data.tags,
-            parents,
-            children,
+            content: &data.content,
+            parents: self.parent_links(*uuid),
+            children: self.child_uuids(*uuid),
             extra_fields: &data.extra_fields,
         })
     }
@@ -290,21 +248,9 @@ impl Tree {
 
     /// Returns an iterator over all requirements in the tree as borrowed views.
     pub fn iter(&self) -> impl Iterator<Item = RequirementView<'_>> + '_ {
-        self.requirements.iter().filter_map(move |(uuid, data)| {
-            let hrid = self.hrids.get(uuid)?;
-
-            Some(RequirementView {
-                uuid,
-                hrid,
-                created: &data.created,
-                title: &data.title,
-                body: &data.body,
-                tags: &data.tags,
-                parents: self.parent_links(*uuid),
-                children: self.child_uuids(*uuid),
-                extra_fields: &data.extra_fields,
-            })
-        })
+        self.requirements
+            .keys()
+            .filter_map(|uuid| self.requirement(*uuid))
     }
 
     /// A parent's current HRID, or the one stored in the link if the parent is

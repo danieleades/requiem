@@ -77,7 +77,7 @@ impl Show {
     ) -> io::Result<()> {
         // Header
         writeln!(out, "# {}", req.hrid.display(digits))?;
-        writeln!(out, "{}\n", req.title)?;
+        writeln!(out, "{}\n", req.content.title)?;
 
         // Metadata
         writeln!(out, "{}", "Metadata".dim())?;
@@ -95,9 +95,9 @@ impl Show {
         }
 
         // Tags
-        if !req.tags.is_empty() {
+        if !req.content.tags.is_empty() {
             writeln!(out, "\n{}", "Tags".dim())?;
-            for tag in req.tags {
+            for tag in &req.content.tags {
                 writeln!(out, "  • {tag}")?;
             }
         }
@@ -133,9 +133,9 @@ impl Show {
         }
 
         // Content
-        if self.with_content && !req.body.is_empty() {
+        if self.with_content && !req.content.body.is_empty() {
             writeln!(out, "\n{}", "Content".dim())?;
-            writeln!(out, "{}", req.body)?;
+            writeln!(out, "{}", req.content.body)?;
         }
         Ok(())
     }
@@ -186,8 +186,8 @@ impl Show {
             "kind": req.hrid.kind(),
             "uuid": req.uuid.to_string(),
             "created": req.created.to_string(),
-            "title": req.title,
-            "tags": req.tags,
+            "title": req.content.title,
+            "tags": req.content.tags,
             "parents": parents,
             "children": children,
             "path": path,
@@ -198,7 +198,7 @@ impl Show {
         }
 
         if self.with_content {
-            output["body"] = json!(req.body);
+            output["body"] = json!(req.content.body);
         }
 
         writeln!(out, "{}", serde_json::to_string_pretty(&output)?)?;
@@ -216,7 +216,7 @@ impl Show {
             out,
             "# {} {}\n",
             req.hrid.display(directory.config().digits()),
-            req.title
+            req.content.title
         )?;
 
         // Metadata table
@@ -248,9 +248,9 @@ impl Show {
             }
         }
 
-        if self.with_content && !req.body.is_empty() {
+        if self.with_content && !req.content.body.is_empty() {
             writeln!(out, "\n## Content\n")?;
-            writeln!(out, "{}", req.body)?;
+            writeln!(out, "{}", req.content.body)?;
         }
         Ok(())
     }

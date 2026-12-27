@@ -130,7 +130,7 @@ impl Directory {
     pub fn requirement_by_hrid(&self, hrid: &Hrid) -> Option<crate::Requirement> {
         self.tree
             .find_by_hrid(hrid)
-            .map(|view| view.to_requirement())
+            .map(RequirementView::into_requirement)
     }
 
     /// Find a requirement by its HRID, returning a view.

@@ -114,7 +114,7 @@ mod tests {
         let requirements: Vec<_> = directory
             .requirements()
             .filter(|r| r.hrid.kind() == "USR" && r.hrid.namespace() == ["SYSTEM", "AUTH"])
-            .map(|view| view.to_requirement())
+            .map(req_core::RequirementView::into_requirement)
             .collect();
 
         assert_eq!(requirements.len(), 1);
@@ -147,7 +147,7 @@ mod tests {
 
         let directory = Directory::new(root).expect("failed to load directory");
         let child = find_with_kind(&directory, "USR");
-        assert_eq!(child.body, "## Template body");
+        assert_eq!(child.content.body, "## Template body");
     }
 
     #[test]
@@ -183,7 +183,7 @@ mod tests {
                 .iter()
                 .any(|(_uuid, info)| info.hrid == *parent.hrid())
         );
-        assert_eq!(child.title, "Child");
-        assert_eq!(child.body, "body text");
+        assert_eq!(child.content.title, "Child");
+        assert_eq!(child.content.body, "body text");
     }
 }

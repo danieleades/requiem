@@ -62,7 +62,7 @@ impl Command {
                 old_path.strip_prefix(root).unwrap_or(old_path).display(),
                 self.new_path.display()
             )?;
-            writeln!(out, "  Title: {}", req.title)?;
+            writeln!(out, "  Title: {}", req.content.title)?;
 
             if new_hrid != self.hrid {
                 writeln!(
