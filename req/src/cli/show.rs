@@ -98,9 +98,9 @@ impl Show {
             let suspect_links = directory.suspect_links();
             for (parent_uuid, parent_info) in &req.parents {
                 // Check if this link is suspect
-                let is_suspect = suspect_links.iter().any(|link| {
-                    link.child_hrid == *req.hrid && link.parent_hrid == parent_info.hrid
-                });
+                let is_suspect = suspect_links
+                    .iter()
+                    .any(|link| link.child_uuid == *req.uuid && link.parent_uuid == *parent_uuid);
 
                 let indicator = if is_suspect { " ⚠️" } else { "" };
                 println!(

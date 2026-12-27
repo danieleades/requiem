@@ -19,7 +19,8 @@ pub struct SuspectLink {
     pub child_hrid: Hrid,
     /// The UUID of the parent requirement.
     pub parent_uuid: Uuid,
-    /// The HRID of the parent requirement.
+    /// The current HRID of the parent requirement, or the HRID stored in the
+    /// child if the parent is missing.
     pub parent_hrid: Hrid,
     /// The fingerprint stored in the child's parent reference.
     pub stored_fingerprint: String,
@@ -125,7 +126,7 @@ impl Tree {
     /// does not match the current fingerprint of the parent requirement.
     ///
     /// Graph nodes without a corresponding HRID (e.g. failed to load) are
-    /// skipped.
+    /// skipped. The links are sorted by child, then parent.
     #[must_use]
     pub fn suspect_links(&self) -> Vec<SuspectLink> {
         use crate::domain::requirement::ContentRef;
@@ -163,7 +164,11 @@ impl Tree {
                         child_uuid,
                         child_hrid: child_hrid.clone(),
                         parent_uuid,
-                        parent_hrid: edge_data.parent_hrid.clone(),
+                        parent_hrid: self
+                            .hrids
+                            .get(&parent_uuid)
+                            .unwrap_or(&edge_data.parent_hrid)
+                            .clone(),
                         stored_fingerprint: edge_data.fingerprint.clone(),
                         current_fingerprint,
                     });
@@ -171,6 +176,8 @@ impl Tree {
             }
         }
 
+        suspect
+            .sort_by(|a, b| (&a.child_hrid, &a.parent_hrid).cmp(&(&b.child_hrid, &b.parent_hrid)));
         suspect
     }
 

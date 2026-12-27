@@ -2,6 +2,7 @@
 
 use std::{fs, path::Path};
 
+use serde_json::Value;
 use tempfile::TempDir;
 
 use super::{assert_code, req, req_ok, stderr, stdout};
@@ -239,10 +240,8 @@ fn accept_without_a_complete_selection_is_a_usage_error() {
     assert_eq!(suspects(tmp.path()).len(), 3);
 }
 
-/// A link whose stored parent HRID now belongs to a different requirement must
-/// still be accepted against its real parent.
 #[test]
-fn stale_parent_hrids_resolve_to_the_linked_requirement() {
+fn parents_renamed_on_disk_have_their_current_hrid() {
     let tmp = suspect_store();
     let root = tmp.path();
 
@@ -260,30 +259,78 @@ fn stale_parent_hrids_resolve_to_the_linked_requirement() {
     )
     .unwrap();
 
-    // The stored HRID (as listed) and the current HRID both work.
-    for (child, parent) in [("SYS-001", "USR-001"), ("TST-001", "USR-002")] {
-        req_ok(
-            root,
-            &[
-                "review", "--accept", "--child", child, "--parent", parent, "--yes",
-            ],
-        );
-    }
-    assert_eq!(suspects(root), ["SYS-002 USR-002"]);
+    assert_eq!(
+        suspects(root),
+        ["SYS-001 USR-002", "SYS-002 USR-001", "TST-001 USR-002"]
+    );
+    let output = req(
+        root,
+        &["review", "--child", "SYS-001", "--format", "ndjson"],
+    );
+    let link: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(link["parent"]["title"], "One");
+    let path = link["parent"]["path"].as_str().unwrap();
+    assert!(path.ends_with("USR-002.md"), "{path}");
+
+    let accept = |parent| {
+        let args = ["review", "--accept", "--yes", "--child", "SYS-001"];
+        req(root, &[&args[..], &["--parent", parent]].concat())
+    };
+    assert_code(&accept("USR-001"), 64);
+    assert_code(&accept("USR-002"), 0);
+    assert_eq!(suspects(root), ["SYS-002 USR-001", "TST-001 USR-002"]);
 
     req_ok(root, &["review", "--accept", "--all", "--yes"]);
     assert_no_suspects(root);
+}
 
-    // With links to both requirements, the HRID could mean either.
-    req_ok(root, &["link", "SYS-001", "USR-001"]);
-    let output = req(
-        root,
-        &[
-            "review", "--accept", "--child", "SYS-001", "--parent", "USR-001", "--yes",
-        ],
+#[test]
+fn missing_parents_are_reported() {
+    let tmp = suspect_store();
+    fs::remove_file(tmp.path().join("USR-002.md")).unwrap();
+
+    let review = |args: &[&str]| stdout(&req(tmp.path(), &[&["review"], args].concat()));
+    let link: Value =
+        serde_json::from_str(&review(&["--parent", "USR-002", "--format", "ndjson"])).unwrap();
+    assert_eq!(link["status"], "parent missing");
+    assert_eq!(link["parent"]["path"], Value::Null);
+    assert!(review(&[]).contains("D → (missing)"));
+    assert!(review(&["--detail"]).contains("Parent is missing"));
+}
+
+#[test]
+fn links_can_be_summarised_and_grouped() {
+    let tmp = suspect_store();
+    let output = req(tmp.path(), &["review", "--stats", "--group-by", "parent"]);
+    assert_code(&output, 2);
+    assert_eq!(
+        stdout(&output),
+        "\
+Suspect Link Statistics
+
+Total suspect links:       3
+Unique parents affected:   2
+Unique children affected:  3
+
+By child requirement kind:
+  SYS  →  *     2 links
+  TST  →  *     1 links
+
+Most affected parents:
+  USR-001  (children: 2)
+  USR-002  (children: 1)
+
+Suspect Links by Parent (2 parents, 3 links total)
+
+USR-001 (One)
+├─  SYS-001  C
+└─  TST-001  E
+
+USR-002 (Two)
+└─  SYS-002  D
+
+"
     );
-    assert_code(&output, 64);
-    assert!(stderr(&output).contains("ambiguous"));
 }
 
 #[test]

@@ -74,8 +74,13 @@ pub struct Command {
     kind: Option<String>,
 
     /// Group output by field (parent, child, none)
-    #[arg(long, value_name = "FIELD", conflicts_with = "accept")]
-    group_by: Option<GroupBy>,
+    #[arg(
+        long,
+        value_name = "FIELD",
+        default_value = "none",
+        conflicts_with = "accept"
+    )]
+    group_by: GroupBy,
 }
 
 #[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
@@ -103,29 +108,26 @@ impl Command {
 
         // Otherwise, show suspect links
         let directory = Directory::new(path)?;
-        let digits = directory.config().digits();
         let mut suspect_links = directory.suspect_links();
 
         self.apply_filters(&mut suspect_links);
 
+        let rows = display::rows(&suspect_links, &directory);
+
         match self.format {
             // Quiet mode bypasses all formatting
             _ if self.quiet => {
-                for link in &suspect_links {
-                    println!(
-                        "{} {}",
-                        link.child_hrid.display(digits),
-                        link.parent_hrid.display(digits)
-                    );
+                for row in &rows {
+                    println!("{} {}", row.child.hrid, row.parent.hrid);
                 }
             }
-            SuspectFormat::Json => {
-                Self::output_json(&suspect_links, &directory, digits)?;
-            }
+            SuspectFormat::Json => display::print_json(&rows)?,
             SuspectFormat::Ndjson => {
-                Self::output_ndjson(&suspect_links, &directory, digits)?;
+                for row in &rows {
+                    println!("{}", serde_json::to_string(row)?);
+                }
             }
-            SuspectFormat::Table if suspect_links.is_empty() => {
+            SuspectFormat::Table if rows.is_empty() => {
                 if self.child.is_some() || self.parent.is_some() || self.kind.is_some() {
                     println!("No suspect links matched the specified filters.");
                 } else {
@@ -134,10 +136,18 @@ impl Command {
             }
             SuspectFormat::Table => {
                 if self.stats {
-                    Self::output_stats(&suspect_links, digits);
-                    println!();
+                    display::print_stats(&rows);
                 }
-                self.output_table(&suspect_links, &directory, digits);
+                match self.group_by {
+                    _ if self.detail => display::print_detail(&rows),
+                    GroupBy::None => display::print_table(&rows),
+                    GroupBy::Parent => display::print_groups("Parent", "parents", &rows, |row| {
+                        (&row.parent, &row.child)
+                    }),
+                    GroupBy::Child => display::print_groups("Child", "children", &rows, |row| {
+                        (&row.child, &row.parent)
+                    }),
+                }
             }
         }
 
@@ -163,13 +173,4 @@ impl Command {
             suspect_links.retain(|link| link.child_hrid.kind() == kind_upper);
         }
     }
-}
-
-/// The path a requirement was loaded from, falling back to its canonical
-/// location.
-fn display_path(directory: &Directory, hrid: &Hrid) -> String {
-    directory.path_for(hrid).map_or_else(
-        || directory.canonical_path_for(hrid).display().to_string(),
-        |p| p.display().to_string(),
-    )
 }
