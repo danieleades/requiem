@@ -132,7 +132,7 @@ digits = 3
 
 **Default**: `3`
 
-**Purpose**: Specifies the minimum number of digits used in HRID numbering. IDs are zero-padded to this width.
+**Purpose**: Specifies the minimum number of digits used in HRID numbering. IDs are zero-padded to this width, which must be from 1 to 9.
 
 **Valid values**: Any positive integer, though 3 or 4 are most common.
 

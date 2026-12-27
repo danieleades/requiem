@@ -139,7 +139,7 @@ allowed_kinds = ["USR", "SYS", "SWR", "TST", "DOC"]
 
 ### `digits`
 
-Number of digits in HRID numbering (with zero-padding).
+Number of digits in HRID numbering (with zero-padding), from 1 to 9.
 
 **Type**: Unsigned integer
 

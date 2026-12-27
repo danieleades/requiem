@@ -86,8 +86,8 @@ fn show(config: &Config, out: &mut impl Write) -> io::Result<()> {
     writeln!(
         out,
         "  subfolders_are_namespaces: {} ({})",
-        config.subfolders_are_namespaces,
-        if config.subfolders_are_namespaces {
+        config.subfolders_are_namespaces(),
+        if config.subfolders_are_namespaces() {
             "path mode".dim()
         } else {
             "filename mode".dim()
@@ -104,7 +104,7 @@ fn show(config: &Config, out: &mut impl Write) -> io::Result<()> {
 
 fn get(config: &Config, key: &str, out: &mut impl Write) -> anyhow::Result<()> {
     match key {
-        "subfolders_are_namespaces" => writeln!(out, "{}", config.subfolders_are_namespaces)?,
+        "subfolders_are_namespaces" => writeln!(out, "{}", config.subfolders_are_namespaces())?,
         "digits" => writeln!(out, "{}", config.digits())?,
         "allowed_kinds" if config.allowed_kinds().is_empty() => writeln!(out, "[]")?,
         "allowed_kinds" => {
@@ -139,10 +139,8 @@ fn set(config: &mut Config, key: &str, value: &str) -> anyhow::Result<String> {
         "digits" => {
             let digits = value
                 .parse()
-                .ok()
-                .filter(|digits| (1..=9).contains(digits))
-                .ok_or_else(|| anyhow::anyhow!("Value must be a number from 1 to 9"))?;
-            config.set_digits(digits);
+                .map_err(|_| anyhow::anyhow!("Value must be a whole number"))?;
+            config.set_digits(digits)?;
             Ok(format!("Digits: {digits}"))
         }
         "allowed_kinds" => anyhow::bail!("Use 'req kind' to change the allowed kinds"),

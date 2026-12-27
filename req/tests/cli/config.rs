@@ -36,8 +36,8 @@ fn unknown_keys_and_invalid_values_are_errors() {
             &["set", "subfolders_are_namespaces", "yes"],
             "must be 'true' or 'false'",
         ),
-        (&["set", "digits", "0"], "must be a number from 1 to 9"),
-        (&["set", "digits", "10"], "must be a number from 1 to 9"),
+        (&["set", "digits", "four"], "must be a whole number"),
+        (&["set", "digits", "10"], "must be from 1 to 9, not 10"),
         (&["set", "allowed_kinds", "USR"], "Use 'req kind'"),
     ] {
         let output = req(tmp.path(), &[&["config"], args].concat());
