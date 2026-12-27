@@ -37,8 +37,6 @@
 
 <!-- requiem:summary:start -->
 - [CLI]()
-  - [DFT]()
-    - [CLI-DFT-011: Graph visualization command missing](./requirements/CLI/DFT/011.md)
   - [SPC]()
     - [CLI-SPC-001: Review Suspect Links CLI Specification](./requirements/CLI/SPC/001.md)
     - [CLI-SPC-002: Requirement Listing CLI Experience](./requirements/CLI/SPC/002.md)

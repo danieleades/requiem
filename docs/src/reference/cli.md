@@ -12,6 +12,7 @@ Current command set for the `req` CLI. The default command is `status`.
 - `list` — filtered listings with relationship views (`parents`, `children`, `tree`, etc.)
 - `show` — pretty detail view of a single requirement
 - `validate` — health checks (file structure, paths, links, suspect links)
+- `graph` — print the graph in Graphviz DOT format
 - `complete` — generate a shell completion script
 - `export summary` — update the requirements list in an MdBook `SUMMARY.md`
 - `init`, `kind`, `rename`, `move`, `delete`, `config`
@@ -177,6 +178,14 @@ req export summary [--file <PATH>] [--check] [--quiet]
 ```
 
 Updates the list of requirements in an MdBook `SUMMARY.md`. `--check` changes nothing and exits `2` if the list is out of date. See [Using with MdBook](../integration/mdbook.md#generated-navigation).
+
+### graph
+
+```
+req graph [HRID...] [--ancestors | --descendants]
+```
+
+Prints the requirements graph in Graphviz DOT format, with arrows from parents to children. With HRIDs, it includes only those requirements, their ancestors and their descendants. Add `--ancestors` or `--descendants` to include only one of the two. To draw it, install [Graphviz](https://graphviz.org) and run `req graph | dot -Tsvg -o graph.svg`.
 
 ### complete
 

@@ -14,6 +14,7 @@ mod config;
 mod create;
 mod delete;
 mod frontmatter;
+mod graph;
 mod json;
 mod kind;
 mod link;
