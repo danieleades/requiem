@@ -1,8 +1,6 @@
 //! [`RequirementView`]: a borrowed view of a requirement for cheap read
 //! access and serialization.
 
-use std::collections::BTreeSet;
-
 use jiff::Timestamp;
 use uuid::Uuid;
 
@@ -10,7 +8,7 @@ use crate::{
     Requirement,
     domain::{
         Hrid,
-        requirement::{ContentRef, Parent},
+        requirement::{Content, Metadata, Parent},
     },
 };
 
@@ -26,12 +24,8 @@ pub struct RequirementView<'a> {
     pub hrid: &'a Hrid,
     /// When the requirement was created.
     pub created: &'a Timestamp,
-    /// The requirement's title.
-    pub title: &'a str,
-    /// The requirement's body content.
-    pub body: &'a str,
-    /// The requirement's tags.
-    pub tags: &'a BTreeSet<String>,
+    /// The requirement's title, body and tags.
+    pub content: &'a Content,
     /// Parent requirements (UUID → Parent info).
     ///
     /// Note: This is constructed on-demand from the graph, so it owns the data.
@@ -51,36 +45,19 @@ impl RequirementView<'_> {
     /// UUID, HRID, title, or parents).
     #[must_use]
     pub fn fingerprint(&self) -> String {
-        ContentRef {
-            title: self.title,
-            body: self.body,
-            tags: self.tags,
-        }
-        .fingerprint()
+        self.content.fingerprint()
     }
 
-    /// Convert this view to an owned `Requirement`.
-    ///
-    /// This clones all the data to create a fully owned requirement.
+    /// Convert this view to an owned `Requirement`, cloning the borrowed data.
     #[must_use]
-    pub fn to_requirement(&self) -> Requirement {
-        use std::collections::HashMap;
-
+    pub fn into_requirement(self) -> Requirement {
         Requirement {
-            content: crate::domain::requirement::Content {
-                title: self.title.to_string(),
-                body: self.body.to_string(),
-                tags: self.tags.clone(),
-            },
-            metadata: crate::domain::requirement::Metadata {
+            content: self.content.clone(),
+            metadata: Metadata {
                 uuid: *self.uuid,
                 hrid: self.hrid.clone(),
                 created: *self.created,
-                parents: self
-                    .parents
-                    .iter()
-                    .map(|(uuid, parent)| (*uuid, parent.clone()))
-                    .collect::<HashMap<_, _>>(),
+                parents: self.parents.into_iter().collect(),
                 extra_fields: self.extra_fields.to_string(),
             },
         }

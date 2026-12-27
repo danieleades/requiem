@@ -156,7 +156,7 @@ fn collect_entries(directory: &Directory, summary_dir: &Path) -> anyhow::Result<
             kind: hrid.kind().to_string(),
             id: hrid.id().get(),
             hrid: hrid.display(digits).to_string(),
-            title: requirement.title.trim().to_string(),
+            title: requirement.content.title.trim().to_string(),
             link: relative_link(&summary_dir, &path),
         });
     }

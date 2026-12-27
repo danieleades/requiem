@@ -59,11 +59,12 @@ impl Directory {
         let dirty: Vec<_> = self.dirty.iter().copied().collect();
         let mut writes: Vec<(Uuid, Requirement, PathBuf)> = Vec::new();
         for uuid in dirty {
-            let Some(requirement) = self.tree.get_requirement(uuid) else {
+            let Some(requirement) = self.tree.requirement(uuid) else {
                 // Requirement was removed since being marked dirty.
                 self.dirty.remove(&uuid);
                 continue;
             };
+            let requirement = requirement.into_requirement();
             let canonical = self.canonical_path_for(requirement.hrid());
             let path = self.paths.entry(uuid).or_insert(canonical).clone();
             writes.push((uuid, requirement, path));

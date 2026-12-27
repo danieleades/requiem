@@ -63,7 +63,11 @@ impl Command {
         writeln!(out, "digraph requirements {{")?;
         writeln!(out, "  node [shape=box];")?;
         for (hrid, requirement) in &requirements {
-            let title = requirement.title.replace('\\', r"\\").replace('"', "\\\"");
+            let title = requirement
+                .content
+                .title
+                .replace('\\', r"\\")
+                .replace('"', "\\\"");
             let id = hrid.display(digits);
             writeln!(out, "  {} [label=\"{id}\\n{title}\"];", quote(hrid))?;
         }

@@ -129,8 +129,6 @@ impl Tree {
     /// skipped. The links are sorted by child, then parent.
     #[must_use]
     pub fn suspect_links(&self) -> Vec<SuspectLink> {
-        use crate::domain::requirement::ContentRef;
-
         let mut suspect = Vec::new();
 
         for child_uuid in self.graph.nodes() {
@@ -148,14 +146,8 @@ impl Tree {
                 // Calculate current fingerprint, or use empty string if parent
                 // is missing Empty string indicates a dangling/broken reference
                 // (parent failed to load or was deleted)
-                let current_fingerprint = parent_data.map_or_else(String::new, |data| {
-                    ContentRef {
-                        title: &data.title,
-                        body: &data.body,
-                        tags: &data.tags,
-                    }
-                    .fingerprint()
-                });
+                let current_fingerprint =
+                    parent_data.map_or_else(String::new, |data| data.content.fingerprint());
 
                 // Report as suspect if fingerprints don't match, OR if parent
                 // is missing
@@ -195,8 +187,6 @@ impl Tree {
         child_uuid: Uuid,
         parent_uuid: Uuid,
     ) -> Result<bool, AcceptLinkError> {
-        use crate::domain::requirement::ContentRef;
-
         // Check if child exists in graph
         if !self.graph.contains_node(child_uuid) {
             return Err(AcceptLinkError::ChildNotFound(child_uuid));
@@ -208,14 +198,7 @@ impl Tree {
         let current_fingerprint = self
             .requirements
             .get(&parent_uuid)
-            .map(|data| {
-                ContentRef {
-                    title: &data.title,
-                    body: &data.body,
-                    tags: &data.tags,
-                }
-                .fingerprint()
-            })
+            .map(|data| data.content.fingerprint())
             .ok_or(AcceptLinkError::ParentNotFound(parent_uuid))?;
 
         // Find and update the edge

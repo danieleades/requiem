@@ -138,8 +138,8 @@ pub(super) async fn list_requirements(
                 .filter(|view| view.hrid.kind() == filter_kind)
                 .filter(|view| {
                     query.as_ref().is_none_or(|query| {
-                        view.title.to_lowercase().contains(query)
-                            || view.body.to_lowercase().contains(query)
+                        view.content.title.to_lowercase().contains(query)
+                            || view.content.body.to_lowercase().contains(query)
                     })
                 })
                 .collect();
@@ -150,7 +150,7 @@ pub(super) async fn list_requirements(
                 .into_iter()
                 .map(|view| RequirementSummary {
                     hrid: ReqMcpServer::format_hrid(view.hrid, digits),
-                    title: view.title.to_string(),
+                    title: view.content.title.clone(),
                 })
                 .collect();
 
@@ -187,9 +187,9 @@ pub(super) async fn get_requirement(
                 ));
             };
 
-            let view_title = view.title.to_string();
-            let view_body = view.body.to_string();
-            let view_tags: Vec<String> = view.tags.iter().cloned().collect();
+            let view_title = view.content.title.clone();
+            let view_body = view.content.body.clone();
+            let view_tags: Vec<String> = view.content.tags.iter().cloned().collect();
             let parents: Vec<String> = view
                 .parents
                 .iter()

@@ -59,11 +59,11 @@ fn candidates(current: &OsStr) -> Vec<CompletionCandidate> {
         .map(|requirement| {
             (
                 requirement.hrid.display(digits).to_string(),
-                requirement.title,
+                &requirement.content.title,
             )
         })
         .filter(|(hrid, _)| hrid.to_uppercase().starts_with(&current))
-        .map(|(hrid, title)| CompletionCandidate::new(hrid).help(Some(title.to_string().into())))
+        .map(|(hrid, title)| CompletionCandidate::new(hrid).help(Some(title.clone().into())))
         .collect();
     candidates.sort();
     candidates

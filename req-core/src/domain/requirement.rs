@@ -31,7 +31,7 @@ pub struct Requirement {
 /// The semantically important content of the requirement.
 ///
 /// This contributes to the 'fingerprint' of the requirement
-#[derive(Debug, BorshSerialize, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Content {
     /// Title of the requirement (without HRID or markdown heading markers).
     pub title: String,
@@ -42,38 +42,6 @@ pub struct Content {
 }
 
 impl Content {
-    /// Creates a borrowed reference to this content.
-    ///
-    /// This is useful for computing fingerprints without cloning data.
-    #[must_use]
-    pub fn as_ref(&self) -> ContentRef<'_> {
-        ContentRef {
-            title: &self.title,
-            body: &self.body,
-            tags: &self.tags,
-        }
-    }
-
-    fn fingerprint(&self) -> String {
-        self.as_ref().fingerprint()
-    }
-}
-
-/// A borrowed reference to requirement content.
-///
-/// This type represents the semantically important content of a requirement
-/// using borrowed data. It is used for computing fingerprints without cloning.
-#[derive(Debug, Clone, Copy)]
-pub struct ContentRef<'a> {
-    /// The title of the requirement.
-    pub title: &'a str,
-    /// The body content of the requirement.
-    pub body: &'a str,
-    /// Tags associated with the requirement.
-    pub tags: &'a BTreeSet<String>,
-}
-
-impl ContentRef<'_> {
     /// Calculate the fingerprint of this content.
     ///
     /// The fingerprint is an xxHash3 128-bit hash of the Borsh-serialized body
@@ -94,8 +62,8 @@ impl ContentRef<'_> {
         }
 
         let data = FingerprintData {
-            body: self.body,
-            tags: self.tags,
+            body: &self.body,
+            tags: &self.tags,
         };
 
         // encode using [borsh](https://borsh.io/)
@@ -237,26 +205,15 @@ mod tests {
 
     use super::Content;
 
+    /// A different value would make every link in existing stores suspect.
     #[test]
-    fn fingerprint_does_not_panic() {
+    fn fingerprint_never_changes() {
         let content = Content {
             title: "Title".to_string(),
-            body: "Some string".to_string(),
-            tags: ["tag1".to_string(), "tag2".to_string()].into(),
+            body: "Body".to_string(),
+            tags: ["a".to_string(), "b".to_string()].into(),
         };
-        content.fingerprint();
-    }
-
-    #[test]
-    fn fingerprint_is_128_bit_hex() {
-        let content = Content {
-            title: "Title".to_string(),
-            body: "Some string".to_string(),
-            tags: ["tag1".to_string(), "tag2".to_string()].into(),
-        };
-        let fingerprint = content.fingerprint();
-        assert_eq!(fingerprint.len(), 32);
-        assert!(fingerprint.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(content.fingerprint(), "5e82c162abc9ed5e4929236170e28fd1");
     }
 
     #[test]

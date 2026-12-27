@@ -128,7 +128,7 @@ fn entry_from_requirement(
         .map(|(uuid, parent)| LinkRef::new(*uuid, parent.hrid.clone()))
         .collect::<Vec<_>>();
 
-    let tags = requirement.tags.iter().cloned().collect::<Vec<_>>();
+    let tags = requirement.content.tags.iter().cloned().collect::<Vec<_>>();
     let path = directory.path_for(requirement.hrid).map_or_else(
         || directory.canonical_path_for(requirement.hrid),
         std::path::Path::to_path_buf,
@@ -137,14 +137,14 @@ fn entry_from_requirement(
     Entry {
         uuid: *requirement.uuid,
         hrid: requirement.hrid.clone(),
-        title: requirement.title.to_string(),
+        title: requirement.content.title.clone(),
         tags,
         created: *requirement.created,
         content: format!(
             "# {} {}\n\n{}",
             requirement.hrid.display(digits),
-            requirement.title,
-            requirement.body
+            requirement.content.title,
+            requirement.content.body
         ),
         parents,
         children: Vec::new(),
