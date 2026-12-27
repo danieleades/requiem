@@ -108,6 +108,7 @@ impl Directory {
     /// Returns an error, without deleting anything, if one of the requirements
     /// no longer exists.
     pub fn delete(&mut self, deletion: &Deletion) -> Result<(), DeleteRequirementError> {
+        // Find them all first, so that an error leaves everything unchanged.
         let uuids = deletion
             .deleted
             .iter()
