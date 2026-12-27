@@ -47,7 +47,7 @@ impl Command {
                 .or_insert(0) += 1;
         }
 
-        if kinds.is_empty() {
+        if kinds.is_empty() && !self.quiet && matches!(self.output, OutputFormat::Table) {
             println!("No requirements found yet. Create one with 'req create'.");
             return Ok(());
         }
