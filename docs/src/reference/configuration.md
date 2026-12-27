@@ -356,7 +356,7 @@ digits = 4
 
 A file that is not valid stops every command, with an error that shows where the problem is. For example, if `_version` is missing:
 ```
-Error: Failed to load config ./.req/config.toml: Failed to parse config file: TOML parse error at line 1, column 1
+Error: Failed to parse config file ./.req/config.toml: TOML parse error at line 1, column 1
   |
 1 | allowed_kinds = ["USR"]
   | ^

@@ -2,7 +2,7 @@
 
 use std::{fs, io::Write, path::Path};
 
-use req_core::domain::hrid::KindString;
+use req_core::{Config, domain::hrid::KindString, storage::save_config};
 use tracing::instrument;
 
 use crate::cli::parse_kind;
@@ -27,11 +27,7 @@ impl Command {
             .map_err(|e| anyhow::anyhow!("Failed to create .req directory: {e}"))?;
 
         // Create config.toml with defaults (no kinds configured)
-        let config_path = req_dir.join("config.toml");
-        let config = req_core::Config::default();
-        config
-            .save(&config_path)
-            .map_err(|e| anyhow::anyhow!("Failed to create config.toml: {e}"))?;
+        save_config(root, &Config::default())?;
 
         // Create templates directory
         let templates_dir = req_dir.join("templates");

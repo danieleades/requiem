@@ -1,19 +1,14 @@
 //! The [`Requirement`] domain model: content, metadata, parent links, and
 //! content fingerprinting.
 
-use std::{
-    collections::{BTreeSet, HashMap},
-    io,
-    path::Path,
-};
+use std::collections::{BTreeSet, HashMap};
 
 use borsh::BorshSerialize;
 use jiff::Timestamp;
 use uuid::Uuid;
 use xxhash_rust::xxh3::xxh3_128;
 
-pub use crate::storage::markdown::LoadError;
-use crate::{domain::Hrid, storage::markdown::MarkdownRequirement};
+use crate::domain::Hrid;
 
 /// A requirement is a document used to describe a system.
 ///
@@ -219,15 +214,6 @@ impl Requirement {
     #[must_use]
     pub fn fingerprint(&self) -> String {
         self.content.fingerprint()
-    }
-
-    /// Save this requirement to a specific file path.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the file cannot be written.
-    pub fn save_to_path(&self, path: &Path, digits: usize) -> io::Result<()> {
-        MarkdownRequirement::from(self.clone()).save_to_path(path, digits)
     }
 }
 

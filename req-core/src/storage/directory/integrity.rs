@@ -9,7 +9,10 @@ use std::{collections::HashSet, path::PathBuf};
 use uuid::Uuid;
 
 use super::{Directory, DirectoryLoadError, load};
-use crate::domain::{Hrid, TreeInsertError, requirement::LoadError};
+use crate::{
+    domain::{Hrid, TreeInsertError},
+    storage::LoadError,
+};
 
 /// A directory opened despite structural problems.
 pub struct LenientLoad {
@@ -331,7 +334,7 @@ mod tests {
         let tmp = store("not toml [[[");
         assert!(matches!(
             Directory::load_lenient(tmp.path().to_path_buf()),
-            Err(DirectoryLoadError::InvalidConfig { .. })
+            Err(DirectoryLoadError::InvalidConfig(_))
         ));
     }
 }

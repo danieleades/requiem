@@ -2,7 +2,7 @@
 
 use std::{io::Write, path::Path};
 
-use req_core::Directory;
+use req_core::{Directory, storage::config_path};
 use tracing::instrument;
 
 mod add;
@@ -30,19 +30,17 @@ enum KindCommand {
 impl Command {
     #[instrument(skip(out))]
     pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
-        let config_path = root.join(".req/config.toml");
-
         match self.command {
-            KindCommand::Add(add) => add.run(&config_path, root, out),
-            KindCommand::Remove(remove) => remove.run(&config_path, root, out),
-            KindCommand::List => list::run(&config_path, out),
+            KindCommand::Add(add) => add.run(root, out),
+            KindCommand::Remove(remove) => remove.run(root, out),
+            KindCommand::List => list::run(root, out),
         }
     }
 }
 
 /// Load the store leniently, so that its allowed kinds can be repaired.
-fn load(config_path: &Path, root: &Path) -> anyhow::Result<Directory> {
-    if !config_path.exists() {
+fn load(root: &Path) -> anyhow::Result<Directory> {
+    if !config_path(root).exists() {
         anyhow::bail!(
             "Repository not initialized. Run 'req init' first or ensure you're in a requirements \
              repository"
