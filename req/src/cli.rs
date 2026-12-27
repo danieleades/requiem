@@ -11,6 +11,7 @@ mod config;
 mod create;
 mod delete;
 mod export;
+mod graph;
 mod init;
 mod kind;
 mod link;
@@ -150,6 +151,8 @@ pub enum Command {
     #[command(subcommand)]
     Export(export::Command),
 
+    Graph(graph::Command),
+
     /// Generate a shell completion script
     Complete(complete::Command),
 }
@@ -179,6 +182,7 @@ impl Command {
             Self::Rename(command) => command.run(root)?,
             Self::Move(command) => command.run(&root)?,
             Self::Export(command) => command.run(root)?,
+            Self::Graph(command) => command.run(root)?,
             Self::Complete(command) => command.run()?,
         }
         Ok(())
