@@ -12,16 +12,22 @@ use crate::domain::Hrid;
 /// lines. This is crucial for preserving markdown structures like code blocks,
 /// lists, and blockquotes which rely on indentation.
 pub fn trim_empty_lines(s: &str) -> String {
-    let lines: Vec<&str> = s.lines().collect();
-
-    // Find first and last non-empty lines
-    let first_non_empty = lines.iter().position(|line| !line.trim().is_empty());
-    let last_non_empty = lines.iter().rposition(|line| !line.trim().is_empty());
-
-    match (first_non_empty, last_non_empty) {
-        (Some(start), Some(end)) => lines[start..=end].join("\n"),
-        _ => String::new(),
+    let mut start = None;
+    let mut end = 0;
+    let mut offset = 0;
+    for line in s.split_inclusive('\n') {
+        let line_start = offset;
+        offset += line.len();
+        if !line.trim().is_empty() {
+            start.get_or_insert(line_start);
+            end = offset;
+        }
     }
+    let mut text = s[start.unwrap_or(end)..end].replace("\r\n", "\n");
+    if text.ends_with('\n') {
+        text.pop();
+    }
+    text
 }
 
 /// Parses markdown content into HRID, title, and body.
@@ -34,11 +40,14 @@ pub fn trim_empty_lines(s: &str) -> String {
 ///
 /// Returns an error if no heading is found or if the HRID cannot be parsed.
 pub fn parse_content(content: &str) -> Result<(Hrid, String, String), LoadError> {
-    // Find the first non-empty line that starts with '#'
-    let (heading_line_idx, line) = content
-        .lines()
-        .enumerate()
-        .find(|(_, line)| line.trim().starts_with('#'))
+    // Find the first line that starts with '#'
+    let mut body_start = 0;
+    let line = content
+        .split_inclusive('\n')
+        .find(|line| {
+            body_start += line.len();
+            line.trim().starts_with('#')
+        })
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -68,12 +77,7 @@ pub fn parse_content(content: &str) -> Result<(Hrid, String, String), LoadError>
 
     // The body is everything after the heading line
     // Preserve leading indentation but trim empty lines from start/end
-    let body_content: String = content
-        .lines()
-        .skip(heading_line_idx + 1)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let body = trim_empty_lines(&body_content);
+    let body = trim_empty_lines(&content[body_start..]);
 
     Ok((hrid, title, body))
 }

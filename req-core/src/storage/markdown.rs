@@ -6,7 +6,7 @@
 //! (`content` submodule).
 
 use std::{
-    io::{self, BufRead, Write},
+    io::{self, Write},
     path::Path,
 };
 
@@ -54,21 +54,18 @@ impl MarkdownRequirement {
         writer.write_all(result.as_bytes())
     }
 
-    /// Reads a requirement from its markdown representation.
+    /// Parses a requirement from its markdown representation.
     ///
     /// # Errors
     ///
-    /// Returns an error if the content cannot be read, or is not a valid
-    /// requirement.
-    pub fn read<R: BufRead>(reader: &mut R) -> Result<Self, LoadError> {
-        let mut lines = reader.lines();
+    /// Returns an error if the text is not a valid requirement.
+    pub fn parse(text: &str) -> Result<Self, LoadError> {
+        if text.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Empty input").into());
+        }
+        let text = text.replace("\r\n", "\n");
 
-        // Ensure frontmatter starts correctly
-        let first_line = lines
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "Empty input"))?
-            .map_err(LoadError::from)?;
-
+        let (first_line, rest) = text.split_once('\n').unwrap_or((&text, ""));
         if first_line.trim() != "---" {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -77,29 +74,22 @@ impl MarkdownRequirement {
             .into());
         }
 
-        // Collect lines until next '---'
-        let mut frontmatter = lines
-            .by_ref()
-            .map_while(|line| match line {
-                Ok(content) if content.trim_end() == "---" => None,
-                Ok(content) => Some(Ok(content)),
-                Err(e) => Some(Err(e)),
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .join("\n");
-        // A block scalar on the last line needs its line ending.
-        frontmatter.push('\n');
+        // The frontmatter ends at the next '---' line
+        let mut end = 0;
+        let mut content = "";
+        for line in rest.split_inclusive('\n') {
+            if line.trim_end() == "---" {
+                content = &rest[end + line.len()..];
+                break;
+            }
+            end += line.len();
+        }
 
-        // The rest of the lines are Markdown content
-        let content = lines.collect::<Result<Vec<_>, _>>()?.join("\n");
-
-        let front = FrontMatter::from_yaml(&frontmatter)?;
-
-        // Extract HRID, title, and body from content
-        let (hrid, title, body) = parse_content(&content)?;
+        let frontmatter = FrontMatter::from_yaml(&rest[..end])?;
+        let (hrid, title, body) = parse_content(content)?;
 
         Ok(Self {
-            frontmatter: front,
+            frontmatter,
             hrid,
             title,
             body,
@@ -232,7 +222,7 @@ impl TryFrom<MarkdownRequirement> for Requirement {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, io::Cursor, num::NonZeroUsize};
+    use std::{collections::BTreeSet, num::NonZeroUsize};
 
     use tempfile::TempDir;
     use uuid::Uuid;
@@ -284,8 +274,7 @@ parents:
 This is a paragraph.
 ";
 
-        let mut reader = Cursor::new(input);
-        let requirement = MarkdownRequirement::read(&mut reader).unwrap();
+        let requirement = MarkdownRequirement::parse(input).unwrap();
 
         assert_eq!(requirement.hrid, req_hrid());
 
@@ -294,6 +283,26 @@ This is a paragraph.
 
         let actual = String::from_utf8(bytes).unwrap();
         assert_eq!(input, &actual);
+    }
+
+    #[test]
+    fn line_endings_do_not_change_the_requirement() {
+        let unix = "---\n_version: '1'\nuuid: 12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53\ncreated: \
+                    2025-07-14T07:15:00Z\nnotes: |\n  a\n  b\n--- \n\n# REQ-001 Title\n\nOne\n\n  \
+                    Two \n\n";
+        let expected = MarkdownRequirement::parse(unix).unwrap();
+        assert_eq!(expected.body, "One\n\n  Two ");
+        assert_eq!(expected.frontmatter.extra_fields, "notes: |\n  a\n  b\n");
+
+        for text in [
+            unix.replace('\n', "\r\n"),
+            unix.trim_end_matches('\n').to_string(),
+        ] {
+            let requirement = MarkdownRequirement::parse(&text).unwrap();
+            assert_eq!(requirement.body, expected.body);
+            assert_eq!(requirement.title, expected.title);
+            assert_eq!(requirement.frontmatter, expected.frontmatter);
+        }
     }
 
     #[test]
@@ -307,7 +316,7 @@ created: 2025-07-14T07:15:00Z
 ";
         let input = plain.replace("Z\n---", "Z\nowner: '1'\nnotes: |\n  text\n---");
         let read = |text: &str| {
-            let markdown = MarkdownRequirement::read(&mut Cursor::new(text)).unwrap();
+            let markdown = MarkdownRequirement::parse(text).unwrap();
             Requirement::try_from(markdown).unwrap()
         };
 
@@ -343,7 +352,7 @@ notes: |
 ---
 # REQ-001 The Title
 ";
-        let requirement = MarkdownRequirement::read(&mut Cursor::new(input)).unwrap();
+        let requirement = MarkdownRequirement::parse(input).unwrap();
 
         let mut bytes = vec![];
         requirement.write(&mut bytes, 3).unwrap();
@@ -361,8 +370,7 @@ created: 2025-07-14T07:15:00Z
 # REQ-001 Just content
 ";
 
-        let mut reader = Cursor::new(content);
-        let requirement = MarkdownRequirement::read(&mut reader).unwrap();
+        let requirement = MarkdownRequirement::parse(content).unwrap();
 
         assert_eq!(requirement.hrid, hrid);
         assert_eq!(requirement.title, "Just content");
@@ -381,8 +389,7 @@ created: 2025-07-14T07:15:00Z
 # REQ-001
 ";
 
-        let mut reader = Cursor::new(content);
-        let requirement = MarkdownRequirement::read(&mut reader).unwrap();
+        let requirement = MarkdownRequirement::parse(content).unwrap();
 
         assert_eq!(requirement.hrid, req_hrid());
         assert_eq!(requirement.title, "");
@@ -403,8 +410,7 @@ Line 2
 Line 4
 ";
 
-        let mut reader = Cursor::new(content);
-        let requirement = MarkdownRequirement::read(&mut reader).unwrap();
+        let requirement = MarkdownRequirement::parse(content).unwrap();
 
         assert_eq!(requirement.hrid, req_hrid());
         assert_eq!(requirement.title, "Title");
@@ -415,8 +421,7 @@ Line 4
     fn invalid_frontmatter_start() {
         let content = "invalid frontmatter";
 
-        let mut reader = Cursor::new(content);
-        let result = MarkdownRequirement::read(&mut reader);
+        let result = MarkdownRequirement::parse(content);
 
         assert!(result.is_err());
     }
@@ -428,8 +433,7 @@ uuid: 12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53
 created: 2025-07-14T07:15:00Z
 This should be content but there's no closing ---";
 
-        let mut reader = Cursor::new(content);
-        let result = MarkdownRequirement::read(&mut reader);
+        let result = MarkdownRequirement::parse(content);
 
         assert!(result.is_err());
     }
@@ -442,8 +446,7 @@ created: not-a-date
 ---
 # REQ-001 Content";
 
-        let mut reader = Cursor::new(content);
-        let result = MarkdownRequirement::read(&mut reader);
+        let result = MarkdownRequirement::parse(content);
 
         assert!(matches!(result, Err(LoadError::Yaml(_))));
     }
@@ -452,8 +455,7 @@ created: not-a-date
     fn empty_input() {
         let content = "";
 
-        let mut reader = Cursor::new(content);
-        let result = MarkdownRequirement::read(&mut reader);
+        let result = MarkdownRequirement::parse(content);
 
         assert!(result.is_err());
     }
@@ -591,8 +593,7 @@ This content has --- in it
 And more --- here
 ";
 
-        let mut reader = Cursor::new(content);
-        let requirement = MarkdownRequirement::read(&mut reader).unwrap();
+        let requirement = MarkdownRequirement::parse(content).unwrap();
 
         assert_eq!(requirement.hrid, req_hrid());
         assert_eq!(requirement.title, "Content");
@@ -616,8 +617,7 @@ tags:
 # REQ-001 Content here
 "#;
 
-        let mut reader = Cursor::new(content);
-        let requirement = MarkdownRequirement::read(&mut reader).unwrap();
+        let requirement = MarkdownRequirement::parse(content).unwrap();
 
         assert_eq!(requirement.hrid, req_hrid());
         assert!(requirement.frontmatter.tags.contains("tag with spaces"));
@@ -640,8 +640,7 @@ created: 2025-07-14T07:15:00Z
 # Just a title without HRID
 ";
 
-        let mut reader = Cursor::new(content);
-        let result = MarkdownRequirement::read(&mut reader);
+        let result = MarkdownRequirement::parse(content);
 
         assert!(matches!(result, Err(LoadError::Hrid(_))));
     }
@@ -656,8 +655,7 @@ created: 2025-07-14T07:15:00Z
 Just plain text without a heading
 ";
 
-        let mut reader = Cursor::new(content);
-        let result = MarkdownRequirement::read(&mut reader);
+        let result = MarkdownRequirement::parse(content);
 
         assert!(matches!(result, Err(LoadError::Io(_))));
     }
@@ -679,7 +677,7 @@ Just plain text without a heading
 
         let mut bytes = Vec::new();
         requirement.write(&mut bytes, 3).unwrap();
-        let loaded = MarkdownRequirement::read(&mut bytes.as_slice()).unwrap();
+        let loaded = MarkdownRequirement::parse(std::str::from_utf8(&bytes).unwrap()).unwrap();
 
         // Verify indentation is preserved
         assert_eq!(loaded.body, body);

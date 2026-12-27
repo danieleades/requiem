@@ -3,7 +3,7 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
-    fmt,
+    fmt, io,
     path::{Path, PathBuf},
 };
 
@@ -319,7 +319,9 @@ fn load_requirement(path: &Path) -> Result<Option<(Requirement, PathBuf)>, Unpar
 
     let bytes = std::fs::read(path).map_err(|error| unparseable(error.into(), None))?;
     let parse = || -> Result<Requirement, LoadError> {
-        Ok(MarkdownRequirement::read(&mut bytes.as_slice())?.try_into()?)
+        let text = std::str::from_utf8(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        Ok(MarkdownRequirement::parse(text)?.try_into()?)
     };
     let error = match parse() {
         Ok(requirement) => return Ok(Some((requirement, path.to_path_buf()))),
