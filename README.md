@@ -70,9 +70,9 @@ The system shall provide an authentication service.
 
 ## Development
 
-- `req-core`: domain and storage library
-- `req`: the `req` command-line tool
-- `req-mcp`: Model Context Protocol server
+- `req-core`: domain and storage library (package `requirements-manager-core`)
+- `req`: the `req` command-line tool (package `requirements-manager`)
+- `req-mcp`: Model Context Protocol server (package `requirements-manager-mcp`)
 - `docs/`: the MdBook guide, which includes this project's own requirements in `docs/src/requirements/`
 
 Requiem manages its own requirements:

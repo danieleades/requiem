@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use requiem_core::{Directory, Hrid, SuspectLink};
+use req_core::{Directory, Hrid, SuspectLink};
 use tracing::instrument;
 
 use crate::cli::{parse_hrid, terminal::Colorize};

@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
 };
 
-use requiem_core::Directory;
+use req_core::Directory;
 use rmcp::ErrorData as McpError;
 use serde_json::json;
 use tokio::{sync::Mutex, task::spawn_blocking};

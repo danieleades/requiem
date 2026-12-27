@@ -408,7 +408,8 @@ async fn list_order_is_stable_across_reloads() {
 }
 
 /// Reports the cost of reloading on every call. Run with
-/// `cargo test --release -p req-mcp reload_cost -- --ignored --nocapture`.
+/// `cargo test --release -p requirements-manager-mcp reload_cost -- --ignored
+/// --nocapture`.
 #[tokio::test]
 #[ignore = "measurement, not a check"]
 async fn reload_cost() {

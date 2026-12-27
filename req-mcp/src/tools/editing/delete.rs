@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use requiem_core::Hrid;
+use req_core::Hrid;
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

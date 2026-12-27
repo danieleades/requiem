@@ -1,6 +1,6 @@
 //! Create requirements.
 
-use requiem_core::{Hrid, storage::directory::AddRequirementError};
+use req_core::{Hrid, storage::directory::AddRequirementError};
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

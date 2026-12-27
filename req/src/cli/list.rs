@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::Context;
 use clap::{Parser, ValueEnum};
-use requiem_core::{Directory, Hrid};
+use req_core::{Directory, Hrid};
 use tracing::instrument;
 
 use super::{parse_hrid, terminal::Colorize};

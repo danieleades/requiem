@@ -5,7 +5,7 @@
 use std::hint::black_box;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use requiem_core::Directory;
+use req_core::Directory;
 use tempfile::TempDir;
 
 fn preseed_directory(path: &std::path::Path, n: usize) {

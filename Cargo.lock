@@ -1028,22 +1028,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "req-mcp"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "requirements-manager-core",
- "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "requirements-manager"
 version = "0.1.1"
 dependencies = [
@@ -1086,6 +1070,22 @@ dependencies = [
  "uuid",
  "walkdir 3.1.1",
  "xxhash-rust",
+]
+
+[[package]]
+name = "requirements-manager-mcp"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "requirements-manager-core",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

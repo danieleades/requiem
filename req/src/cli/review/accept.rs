@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, path::PathBuf, process};
 
-use requiem_core::{AcceptResult, Directory, Hrid, SuspectLink};
+use req_core::{AcceptResult, Directory, Hrid, SuspectLink};
 use tracing::instrument;
 use uuid::Uuid;
 

@@ -3,7 +3,7 @@
 use std::{path::PathBuf, process};
 
 use clap::Parser;
-use requiem_core::{Directory, Hrid};
+use req_core::{Directory, Hrid};
 use tracing::instrument;
 
 use super::terminal::Colorize;
@@ -64,12 +64,7 @@ impl Show {
         Ok(())
     }
 
-    fn output_pretty(
-        &self,
-        directory: &Directory,
-        req: &requiem_core::RequirementView,
-        digits: usize,
-    ) {
+    fn output_pretty(&self, directory: &Directory, req: &req_core::RequirementView, digits: usize) {
         // Header
         println!("# {}", req.hrid.display(digits));
         println!("{}\n", req.title);
@@ -136,7 +131,7 @@ impl Show {
     fn output_json(
         &self,
         directory: &Directory,
-        req: &requiem_core::RequirementView,
+        req: &req_core::RequirementView,
         digits: usize,
     ) -> anyhow::Result<()> {
         use serde_json::json;
@@ -197,7 +192,7 @@ impl Show {
         Ok(())
     }
 
-    fn output_markdown(&self, directory: &Directory, req: &requiem_core::RequirementView) {
+    fn output_markdown(&self, directory: &Directory, req: &req_core::RequirementView) {
         // Output as markdown that could be used in documentation
         println!(
             "# {} {}\n",

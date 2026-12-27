@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use requiem_core::Directory;
+use req_core::Directory;
 use tracing::instrument;
 
 mod add;

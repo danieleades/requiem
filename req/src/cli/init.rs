@@ -2,7 +2,7 @@
 
 use std::{fs, path::Path};
 
-use requiem_core::domain::hrid::KindString;
+use req_core::domain::hrid::KindString;
 use tracing::instrument;
 
 use crate::cli::parse_kind;
@@ -28,7 +28,7 @@ impl Command {
 
         // Create config.toml with defaults (no kinds configured)
         let config_path = req_dir.join("config.toml");
-        let config = requiem_core::Config::default();
+        let config = req_core::Config::default();
         config
             .save(&config_path)
             .map_err(|e| anyhow::anyhow!("Failed to create config.toml: {e}"))?;

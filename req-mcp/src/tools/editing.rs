@@ -3,7 +3,7 @@
 //! Each submodule holds one operation with its parameters and response. The
 //! helpers they share live here.
 
-use requiem_core::{Directory, Hrid, LinkRequirementError};
+use req_core::{Directory, Hrid, LinkRequirementError};
 use rmcp::ErrorData as McpError;
 use serde_json::json;
 

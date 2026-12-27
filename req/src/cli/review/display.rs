@@ -1,6 +1,6 @@
 //! Output formatting for suspect links (table, detail, grouped, JSON).
 
-use requiem_core::{Directory, SuspectLink};
+use req_core::{Directory, SuspectLink};
 
 use super::{Command, GroupBy, display_path};
 use crate::cli::terminal::Colorize;
