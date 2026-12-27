@@ -1,348 +1,240 @@
 //! Output formatting for suspect links (table, detail, grouped, JSON).
 
-use req_core::{Directory, SuspectLink};
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Command, GroupBy, display_path};
+use req_core::{Directory, Hrid, SuspectLink};
+use serde::Serialize;
+
 use crate::cli::terminal::Colorize;
 
-/// Serialize one suspect link for the JSON and NDJSON formats.
-fn link_json(link: &SuspectLink, directory: &Directory, digits: usize) -> serde_json::Value {
-    use serde_json::json;
-
-    let child_req = directory.requirement_by_hrid(&link.child_hrid);
-    let parent_req = directory.requirement_by_hrid(&link.parent_hrid);
-
-    json!({
-        "child": {
-            "hrid": link.child_hrid.display(digits).to_string(),
-            "title": child_req.map(|r| r.title().to_string()),
-            "path": display_path(directory, &link.child_hrid),
-            "kind": link.child_hrid.kind(),
-        },
-        "parent": {
-            "hrid": link.parent_hrid.display(digits).to_string(),
-            "title": parent_req.map(|r| r.title().to_string()),
-            "path": display_path(directory, &link.parent_hrid),
-            "kind": link.parent_hrid.kind(),
-        },
-        "status": "fingerprint drift",
-        "stored_fingerprint": &link.stored_fingerprint,
-        "current_fingerprint": &link.current_fingerprint,
-    })
+/// A suspect link, as serialized in the JSON formats.
+#[derive(Serialize)]
+pub(super) struct Row {
+    pub(super) child: Requirement,
+    pub(super) parent: Requirement,
+    status: &'static str,
+    stored_fingerprint: String,
+    current_fingerprint: String,
 }
 
-impl Command {
-    pub(super) fn output_stats(suspect_links: &[SuspectLink], digits: usize) {
-        use std::collections::{HashMap, HashSet};
+/// One end of a link. The title and path are unknown if it is missing.
+#[derive(Serialize)]
+pub(super) struct Requirement {
+    #[serde(skip)]
+    id: Hrid,
+    pub(super) hrid: String,
+    title: Option<String>,
+    path: Option<String>,
+    kind: String,
+}
 
-        let unique_parents: HashSet<_> = suspect_links
-            .iter()
-            .map(|l| l.parent_hrid.display(digits).to_string())
-            .collect();
-        let unique_children: HashSet<_> = suspect_links
-            .iter()
-            .map(|l| l.child_hrid.display(digits).to_string())
-            .collect();
-
-        println!("Suspect Link Statistics");
-        println!();
-        println!("Total suspect links:       {}", suspect_links.len());
-        println!("Unique parents affected:   {}", unique_parents.len());
-        println!("Unique children affected:  {}", unique_children.len());
-        println!();
-
-        // Count by child kind
-        let mut by_kind: HashMap<String, usize> = HashMap::new();
-        for link in suspect_links {
-            *by_kind
-                .entry(link.child_hrid.kind().to_string())
-                .or_insert(0) += 1;
+impl Requirement {
+    fn new(id: &Hrid, directory: &Directory) -> Self {
+        Self {
+            id: id.clone(),
+            hrid: id.display(directory.config().digits()).to_string(),
+            title: directory.find_by_hrid(id).map(|r| r.title.to_string()),
+            path: directory.path_for(id).map(|p| p.display().to_string()),
+            kind: id.kind().to_string(),
         }
+    }
 
-        if !by_kind.is_empty() {
-            println!("By child requirement kind:");
-            let mut kinds: Vec<_> = by_kind.iter().collect();
-            kinds.sort_by_key(|(k, _)| *k);
-            for (kind, count) in kinds {
-                println!("  {kind}  →  *     {count} links");
+    fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or("(missing)")
+    }
+}
+
+pub(super) fn rows(links: &[SuspectLink], directory: &Directory) -> Vec<Row> {
+    links
+        .iter()
+        .map(|link| {
+            let missing = directory.find_by_uuid(link.parent_uuid).is_none();
+            Row {
+                child: Requirement::new(&link.child_hrid, directory),
+                parent: Requirement::new(&link.parent_hrid, directory),
+                status: if missing {
+                    "parent missing"
+                } else {
+                    "fingerprint drift"
+                },
+                stored_fingerprint: link.stored_fingerprint.clone(),
+                current_fingerprint: link.current_fingerprint.clone(),
+            }
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+struct Summary<'a> {
+    total_count: usize,
+    unique_parents: usize,
+    unique_children: usize,
+    by_kind: BTreeMap<&'a str, usize>,
+}
+
+impl<'a> Summary<'a> {
+    fn new(rows: &'a [Row]) -> Self {
+        let mut by_kind = BTreeMap::new();
+        for row in rows {
+            *by_kind.entry(row.child.kind.as_str()).or_default() += 1;
+        }
+        let unique = |id: fn(&Row) -> &Hrid| rows.iter().map(id).collect::<BTreeSet<_>>().len();
+        Self {
+            total_count: rows.len(),
+            unique_parents: unique(|row| &row.parent.id),
+            unique_children: unique(|row| &row.child.id),
+            by_kind,
+        }
+    }
+}
+
+pub(super) fn print_json(rows: &[Row]) -> serde_json::Result<()> {
+    #[derive(Serialize)]
+    struct Output<'a> {
+        summary: Summary<'a>,
+        links: &'a [Row],
+    }
+
+    let summary = Summary::new(rows);
+    let output = Output {
+        summary,
+        links: rows,
+    };
+    println!("{}", serde_json::to_string_pretty(&output)?);
+    Ok(())
+}
+
+pub(super) fn print_stats(rows: &[Row]) {
+    let summary = Summary::new(rows);
+    println!("Suspect Link Statistics");
+    println!();
+    println!("Total suspect links:       {}", summary.total_count);
+    println!("Unique parents affected:   {}", summary.unique_parents);
+    println!("Unique children affected:  {}", summary.unique_children);
+    println!();
+    println!("By child requirement kind:");
+    for (kind, count) in &summary.by_kind {
+        println!("  {kind}  →  *     {count} links");
+    }
+    println!();
+
+    if summary.unique_parents > 1 {
+        let mut parents = group(rows, |row| (&row.parent, &row.child));
+        parents.sort_by_key(|(_, children)| std::cmp::Reverse(children.len()));
+
+        println!("Most affected parents:");
+        for (parent, children) in parents.iter().take(3) {
+            println!("  {}  (children: {})", parent.hrid, children.len());
+        }
+        println!();
+    }
+}
+
+pub(super) fn print_detail(rows: &[Row]) {
+    let rule = "━".repeat(70);
+    for (i, row) in rows.iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
+        println!("{}", rule.dim());
+        println!("Suspect Link #{} of {}", i + 1, rows.len());
+        println!();
+        for (label, requirement) in [("CHILD: ", &row.child), ("PARENT:", &row.parent)] {
+            println!("  {label}  {}  {}", requirement.hrid, requirement.title());
+            if let Some(path) = &requirement.path {
+                println!("           Path:     {path}");
             }
             println!();
         }
-
-        // Most affected parents
-        let mut parent_counts: HashMap<String, usize> = HashMap::new();
-        for link in suspect_links {
-            *parent_counts
-                .entry(link.parent_hrid.display(digits).to_string())
-                .or_insert(0) += 1;
-        }
-
-        if parent_counts.len() > 1 {
-            let mut parent_list: Vec<_> = parent_counts.iter().collect();
-            // Sort by HRID as a tiebreaker so equal counts print stably.
-            parent_list.sort_by_key(|(hrid, count)| (std::cmp::Reverse(*count), (*hrid).clone()));
-
-            println!("Most affected parents:");
-            for (hrid, count) in parent_list.iter().take(3) {
-                println!("  {hrid}  ({count} children)");
-            }
-        }
-    }
-
-    pub(super) fn output_json(
-        suspect_links: &[SuspectLink],
-        directory: &Directory,
-        digits: usize,
-    ) -> anyhow::Result<()> {
-        use std::collections::{HashMap, HashSet};
-
-        use serde_json::json;
-
-        let unique_parents: HashSet<_> = suspect_links
-            .iter()
-            .map(|l| l.parent_hrid.display(digits).to_string())
-            .collect();
-        let unique_children: HashSet<_> = suspect_links
-            .iter()
-            .map(|l| l.child_hrid.display(digits).to_string())
-            .collect();
-
-        let mut by_kind: HashMap<String, usize> = HashMap::new();
-        for link in suspect_links {
-            *by_kind
-                .entry(link.child_hrid.kind().to_string())
-                .or_insert(0) += 1;
-        }
-
-        let links: Vec<_> = suspect_links
-            .iter()
-            .map(|link| link_json(link, directory, digits))
-            .collect();
-
-        let output = json!({
-            "summary": {
-                "total_count": suspect_links.len(),
-                "unique_parents": unique_parents.len(),
-                "unique_children": unique_children.len(),
-                "by_kind": by_kind,
-            },
-            "links": links,
-        });
-
-        println!("{}", serde_json::to_string_pretty(&output)?);
-        Ok(())
-    }
-
-    pub(super) fn output_ndjson(
-        suspect_links: &[SuspectLink],
-        directory: &Directory,
-        digits: usize,
-    ) -> anyhow::Result<()> {
-        for link in suspect_links {
-            let obj = link_json(link, directory, digits);
-            println!("{}", serde_json::to_string(&obj)?);
-        }
-        Ok(())
-    }
-
-    pub(super) fn output_table(
-        &self,
-        suspect_links: &[SuspectLink],
-        directory: &Directory,
-        digits: usize,
-    ) {
-        if self.detail {
-            // Detailed block format
-            for (i, link) in suspect_links.iter().enumerate() {
-                if i > 0 {
-                    println!();
-                }
-                println!("{}", "━".repeat(70).dim());
-                println!("Suspect Link #{} of {}", i + 1, suspect_links.len());
-                println!();
-
-                let child_req = directory.requirement_by_hrid(&link.child_hrid);
-                let parent_req = directory.requirement_by_hrid(&link.parent_hrid);
-
-                let child_title = child_req.map(|r| r.title().to_string()).unwrap_or_default();
-                let parent_title = parent_req
-                    .map(|r| r.title().to_string())
-                    .unwrap_or_default();
-
-                println!(
-                    "  CHILD:   {}  {}",
-                    link.child_hrid.display(digits),
-                    child_title
-                );
-                println!(
-                    "           Path:     {}",
-                    display_path(directory, &link.child_hrid)
-                );
-                println!();
-                println!(
-                    "  PARENT:  {}  {}",
-                    link.parent_hrid.display(digits),
-                    parent_title
-                );
-                println!(
-                    "           Path:     {}",
-                    display_path(directory, &link.parent_hrid)
-                );
-                println!();
-                println!("  REASON:  Parent content changed (fingerprint drift)");
-                println!();
-                println!("  STORED:  {}", link.stored_fingerprint);
-                println!("  CURRENT: {}", link.current_fingerprint);
-                println!();
-                println!("  ACTIONS:");
-                println!(
-                    "    req review --accept --child {} --parent {}",
-                    link.child_hrid.display(digits),
-                    link.parent_hrid.display(digits)
-                );
-                println!("{}", "━".repeat(70).dim());
-            }
-        } else if matches!(self.group_by, Some(GroupBy::Parent | GroupBy::Child)) {
-            self.output_grouped(suspect_links, directory, digits);
+        if row.current_fingerprint.is_empty() {
+            println!("  REASON:  Parent is missing");
         } else {
-            // Enhanced table format with titles
-            println!("Suspect Links Found: {}", suspect_links.len());
+            println!("  REASON:  Parent content changed (fingerprint drift)");
             println!();
-            println!(
-                "{:<12} {} {:<12}     TITLE (CHILD → PARENT)",
-                "CHILD",
-                "→".dim(),
-                "PARENT"
-            );
-            println!("{}", "─".repeat(70).dim());
-
-            for link in suspect_links {
-                let child_req = directory.requirement_by_hrid(&link.child_hrid);
-                let parent_req = directory.requirement_by_hrid(&link.parent_hrid);
-
-                let child_title =
-                    child_req.map_or_else(|| "(no title)".to_string(), |r| r.title().to_string());
-                let parent_title =
-                    parent_req.map_or_else(|| "(no title)".to_string(), |r| r.title().to_string());
-
-                println!(
-                    "{:<12} {} {:<12}     {} {} {}",
-                    link.child_hrid.display(digits),
-                    "→".dim(),
-                    link.parent_hrid.display(digits),
-                    child_title,
-                    "→".dim(),
-                    parent_title
-                );
-            }
-
+            println!("  STORED:  {}", row.stored_fingerprint);
+            println!("  CURRENT: {}", row.current_fingerprint);
             println!();
+            println!("  ACTIONS:");
             println!(
-                "{}",
-                "Run 'req review --detail' for paths and fingerprints".dim()
-            );
-            println!(
-                "{}",
-                "Run 'req review --accept --all --yes' to accept all changes".dim()
+                "    req review --accept --child {} --parent {}",
+                row.child.hrid, row.parent.hrid
             );
         }
+        println!("{}", rule.dim());
     }
+}
 
-    fn output_grouped(&self, suspect_links: &[SuspectLink], directory: &Directory, digits: usize) {
-        use std::collections::BTreeMap;
+pub(super) fn print_table(rows: &[Row]) {
+    println!("Suspect Links Found: {}", rows.len());
+    println!();
+    println!(
+        "{:<12} {} {:<12}     TITLE (CHILD → PARENT)",
+        "CHILD",
+        "→".dim(),
+        "PARENT"
+    );
+    println!("{}", "─".repeat(70).dim());
+    for Row { child, parent, .. } in rows {
+        println!(
+            "{:<12} {arrow} {:<12}     {} {arrow} {}",
+            child.hrid,
+            parent.hrid,
+            child.title(),
+            parent.title(),
+            arrow = "→".dim(),
+        );
+    }
+    println!();
+    println!(
+        "{}",
+        "Run 'req review --detail' for paths and fingerprints".dim()
+    );
+    println!(
+        "{}",
+        "Run 'req review --accept --all --yes' to accept all changes".dim()
+    );
+}
 
-        match self.group_by {
-            Some(GroupBy::Parent) => {
-                // BTreeMap keeps group output stable across runs.
-                let mut by_parent: BTreeMap<String, Vec<&SuspectLink>> = BTreeMap::new();
-                for link in suspect_links {
-                    by_parent
-                        .entry(link.parent_hrid.display(digits).to_string())
-                        .or_default()
-                        .push(link);
-                }
-
-                println!(
-                    "Suspect Links by Parent ({} parents, {} links total)",
-                    by_parent.len(),
-                    suspect_links.len()
-                );
-                println!();
-
-                for (parent_hrid_str, links) in &by_parent {
-                    let parent_req = directory.requirement_by_hrid(&links[0].parent_hrid);
-                    let parent_title = parent_req
-                        .map(|r| r.title().to_string())
-                        .unwrap_or_default();
-
-                    println!("{parent_hrid_str} ({parent_title})");
-                    for (idx, link) in links.iter().enumerate() {
-                        let child_req = directory.requirement_by_hrid(&link.child_hrid);
-                        let child_title =
-                            child_req.map(|r| r.title().to_string()).unwrap_or_default();
-
-                        let prefix = if idx == links.len() - 1 {
-                            "└─"
-                        } else {
-                            "├─"
-                        };
-                        println!(
-                            "{}  {}  {}",
-                            prefix,
-                            link.child_hrid.display(digits),
-                            child_title
-                        );
-                    }
-                    println!();
-                }
-            }
-            Some(GroupBy::Child) => {
-                let mut by_child: BTreeMap<String, Vec<&SuspectLink>> = BTreeMap::new();
-                for link in suspect_links {
-                    by_child
-                        .entry(link.child_hrid.display(digits).to_string())
-                        .or_default()
-                        .push(link);
-                }
-
-                println!(
-                    "Suspect Links by Child ({} children, {} links total)",
-                    by_child.len(),
-                    suspect_links.len()
-                );
-                println!();
-
-                for (child_hrid_str, links) in &by_child {
-                    let child_req = directory.requirement_by_hrid(&links[0].child_hrid);
-                    let child_title = child_req.map(|r| r.title().to_string()).unwrap_or_default();
-
-                    println!("{child_hrid_str} ({child_title})");
-                    for (idx, link) in links.iter().enumerate() {
-                        let parent_req = directory.requirement_by_hrid(&link.parent_hrid);
-                        let parent_title = parent_req
-                            .map(|r| r.title().to_string())
-                            .unwrap_or_default();
-
-                        let prefix = if idx == links.len() - 1 {
-                            "└─"
-                        } else {
-                            "├─"
-                        };
-                        println!(
-                            "{}  {}  {}",
-                            prefix,
-                            link.parent_hrid.display(digits),
-                            parent_title
-                        );
-                    }
-                    println!();
-                }
-            }
-            _ => {
-                // This should be unreachable since we only call output_grouped
-                // for Parent and Child variants
-                unreachable!("output_grouped called with invalid group_by variant")
-            }
+/// Print the rows as trees. `split` returns the root and leaf of a row.
+pub(super) fn print_groups(
+    name: &str,
+    plural: &str,
+    rows: &[Row],
+    split: fn(&Row) -> (&Requirement, &Requirement),
+) {
+    let groups = group(rows, split);
+    println!(
+        "Suspect Links by {name} ({} {plural}, {} links total)",
+        groups.len(),
+        rows.len()
+    );
+    println!();
+    for (root, leaves) in groups {
+        println!("{} ({})", root.hrid, root.title());
+        for (i, leaf) in leaves.iter().enumerate() {
+            let prefix = if i + 1 == leaves.len() {
+                "└─"
+            } else {
+                "├─"
+            };
+            println!("{prefix}  {}  {}", leaf.hrid, leaf.title());
         }
+        println!();
     }
+}
+
+fn group(
+    rows: &[Row],
+    split: fn(&Row) -> (&Requirement, &Requirement),
+) -> Vec<(&Requirement, Vec<&Requirement>)> {
+    let mut groups = BTreeMap::new();
+    for row in rows {
+        let (root, leaf) = split(row);
+        groups
+            .entry(&root.id)
+            .or_insert_with(|| (root, Vec::new()))
+            .1
+            .push(leaf);
+    }
+    groups.into_values().collect()
 }

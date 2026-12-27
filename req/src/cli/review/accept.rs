@@ -107,19 +107,12 @@ impl Command {
         let mut directory = Directory::new(path)?;
         let digits = directory.config().digits();
 
-        let (child_uuid, parent_uuid) = match find_links(&directory, child, parent).as_slice() {
-            [link] => *link,
-            [] => usage_error(&format!(
+        let Some((child_uuid, parent_uuid)) = find_link(&directory, child, parent) else {
+            usage_error(&format!(
                 "Unable to find parent {} for child {}",
                 parent.display(digits),
                 child.display(digits)
-            )),
-            _ => usage_error(&format!(
-                "Parent {} is ambiguous for child {}: stored parent HRIDs are out of date. Run \
-                 'req sync --what parents' first",
-                parent.display(digits),
-                child.display(digits)
-            )),
+            ))
         };
 
         let Some(link) = directory
@@ -168,37 +161,23 @@ impl Command {
     }
 }
 
-/// Find the links from `child` to `parent` as `(child, parent)` UUIDs.
-///
-/// The HRID stored on a link goes stale when the parent is renamed. Listings
-/// show the stored HRID but users may know the current one, so both match. An
-/// HRID that was reused after a rename can therefore match two links.
-fn find_links(directory: &Directory, child: &Hrid, parent: &Hrid) -> Vec<(Uuid, Uuid)> {
-    let Some(child) = directory.find_by_hrid(child) else {
-        return Vec::new();
-    };
+/// Find the link from `child` to `parent` as `(child, parent)` UUIDs.
+fn find_link(directory: &Directory, child: &Hrid, parent: &Hrid) -> Option<(Uuid, Uuid)> {
+    let child = directory.find_by_hrid(child)?;
     child
         .parents
         .iter()
-        .filter(|(uuid, stored)| {
-            &stored.hrid == parent
-                || directory
-                    .find_by_uuid(*uuid)
-                    .is_some_and(|current| current.hrid == parent)
+        .find(|(uuid, stored)| {
+            // The stored HRID is outdated if the parent was renamed on disk.
+            let current = directory.find_by_uuid(*uuid);
+            current.map_or(&stored.hrid, |current| current.hrid) == parent
         })
         .map(|(uuid, _)| (*child.uuid, *uuid))
-        .collect()
 }
 
 /// Accept exactly the given link.
-///
-/// The link's stored parent HRID may be stale, or by now belong to another
-/// requirement, so the parent's current HRID is looked up by UUID.
 fn accept_link(directory: &mut Directory, link: &SuspectLink) -> anyhow::Result<AcceptResult> {
-    let parent = directory
-        .find_by_uuid(link.parent_uuid)
-        .map_or_else(|| link.parent_hrid.clone(), |parent| parent.hrid.clone());
-    Ok(directory.accept_suspect_link(link.child_hrid.clone(), parent)?)
+    Ok(directory.accept_suspect_link(link.child_hrid.clone(), link.parent_hrid.clone())?)
 }
 
 fn report_missing_parent(child: &Hrid, parent: &Hrid, digits: usize) {

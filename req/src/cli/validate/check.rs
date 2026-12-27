@@ -166,7 +166,6 @@ pub(super) fn suspect(directory: &Directory, problems: &LoadProblems) -> Vec<Sus
     let excluded = problems.excluded_uuids();
     let mut links = directory.suspect_links();
     links.retain(|link| !excluded.contains(&link.parent_uuid));
-    links.sort_by(|a, b| (&a.child_hrid, &a.parent_hrid).cmp(&(&b.child_hrid, &b.parent_hrid)));
 
     links
         .into_iter()
