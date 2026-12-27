@@ -131,26 +131,25 @@ impl Tree {
     pub fn suspect_links(&self) -> Vec<SuspectLink> {
         let mut suspect = Vec::new();
 
-        for child_uuid in self.graph.nodes() {
-            let Some(child_hrid) = self.hrids.get(&child_uuid) else {
-                // Skip nodes that failed to register an HRID instead of
-                // panicking.
+        for parent_uuid in self.graph.nodes() {
+            let mut links = self
+                .graph
+                .edges_directed(parent_uuid, petgraph::Direction::Incoming)
+                .peekable();
+            if links.peek().is_none() {
                 continue;
-            };
+            }
 
-            for (_, parent_uuid, edge_data) in self.graph.edges(child_uuid) {
-                // Access RequirementData directly to avoid full RequirementView
-                // construction
-                let parent_data = self.requirements.get(&parent_uuid);
+            // Empty if the parent is missing, which makes every link suspect
+            let current_fingerprint = self
+                .requirements
+                .get(&parent_uuid)
+                .map_or_else(String::new, |data| data.content.fingerprint());
 
-                // Calculate current fingerprint, or use empty string if parent
-                // is missing Empty string indicates a dangling/broken reference
-                // (parent failed to load or was deleted)
-                let current_fingerprint =
-                    parent_data.map_or_else(String::new, |data| data.content.fingerprint());
-
-                // Report as suspect if fingerprints don't match, OR if parent
-                // is missing
+            for (child_uuid, _, edge_data) in links {
+                let Some(child_hrid) = self.hrids.get(&child_uuid) else {
+                    continue;
+                };
                 if edge_data.fingerprint != current_fingerprint {
                     suspect.push(SuspectLink {
                         child_uuid,
@@ -158,7 +157,7 @@ impl Tree {
                         parent_uuid,
                         parent_hrid: self.current_parent_hrid(parent_uuid, edge_data).clone(),
                         stored_fingerprint: edge_data.fingerprint.clone(),
-                        current_fingerprint,
+                        current_fingerprint: current_fingerprint.clone(),
                     });
                 }
             }
