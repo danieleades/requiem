@@ -246,6 +246,11 @@ impl Tree {
             })
     }
 
+    /// Returns the UUID and HRID of every requirement.
+    pub fn hrids(&self) -> impl Iterator<Item = (Uuid, &Hrid)> + '_ {
+        self.hrids.iter().map(|(uuid, hrid)| (*uuid, hrid))
+    }
+
     /// Returns an iterator over all requirements in the tree as borrowed views.
     pub fn iter(&self) -> impl Iterator<Item = RequirementView<'_>> + '_ {
         self.requirements

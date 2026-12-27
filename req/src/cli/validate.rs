@@ -211,7 +211,7 @@ impl Validate {
             vec![]
         };
         let result = ValidationResult {
-            total_requirements: directory.requirements().count(),
+            total_requirements: directory.hrids().count(),
             structure,
             links: if checks.contains(&CheckType::Links) {
                 check::links(&directory, &problems)

@@ -48,10 +48,8 @@ impl Command {
         let directory = Directory::new(root)?;
 
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
-        for requirement in directory.requirements() {
-            *kinds
-                .entry(requirement.hrid.kind().to_string())
-                .or_insert(0) += 1;
+        for hrid in directory.hrids() {
+            *kinds.entry(hrid.kind().to_string()).or_insert(0) += 1;
         }
 
         if kinds.is_empty() && !self.quiet && matches!(self.output, OutputFormat::Table) {
