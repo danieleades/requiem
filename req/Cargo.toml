@@ -30,6 +30,7 @@ serde.workspace = true
 serde_json.workspace = true
 supports-color = "3.0.1"
 terminal_size = "0.4.1"
+thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

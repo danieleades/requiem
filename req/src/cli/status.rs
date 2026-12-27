@@ -4,14 +4,16 @@ use std::{
     collections::BTreeMap,
     io::{self, Write},
     path::PathBuf,
-    process,
 };
 
 use clap::Parser;
 use req_core::Directory;
 use tracing::instrument;
 
-use super::terminal::{Colorize, is_narrow};
+use super::{
+    exit::Outcome,
+    terminal::{Colorize, is_narrow},
+};
 
 #[derive(Debug, Parser, Default)]
 #[command(about = "Show requirement counts and suspect link totals")]
@@ -42,7 +44,7 @@ struct Summary {
 
 impl Command {
     #[instrument(level = "debug", skip(self, out))]
-    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         let directory = Directory::new(root)?;
 
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
@@ -57,7 +59,7 @@ impl Command {
                 out,
                 "No requirements found yet. Create one with 'req create'."
             )?;
-            return Ok(());
+            return Ok(Outcome::Success);
         }
 
         let summary = Summary {
@@ -74,12 +76,11 @@ impl Command {
             OutputFormat::Table => Self::output_table(&summary, out)?,
         }
 
-        // Exit with code 2 if suspect links or path issues exist (for CI)
         if summary.suspect_count > 0 || summary.path_issues > 0 {
-            process::exit(2);
+            return Ok(Outcome::IssuesFound);
         }
 
-        Ok(())
+        Ok(Outcome::Success)
     }
 
     fn output_json(summary: &Summary, out: &mut impl Write) -> anyhow::Result<()> {

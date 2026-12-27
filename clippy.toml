@@ -1,0 +1,3 @@
+disallowed-methods = [
+    { path = "std::process::exit", reason = "return an `Outcome` or a `Stop` error instead" },
+]

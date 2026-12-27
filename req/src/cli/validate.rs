@@ -13,6 +13,8 @@ use clap::Parser;
 use req_core::{Directory, storage::LenientLoad};
 use tracing::instrument;
 
+use super::exit::Outcome;
+
 mod check;
 mod fix;
 mod report;
@@ -172,7 +174,7 @@ struct SuspectIssue {
 
 impl Validate {
     #[instrument(level = "debug", skip(self, out))]
-    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         let LenientLoad {
             directory,
             problems,
@@ -243,7 +245,6 @@ impl Validate {
             }
         }
 
-        // Exit with error code if any remaining issues exist
         // What counts as "remaining" depends on what was actually executed:
         // - If --fix was actually applied: only unfixable issues remain
         //   (fixable were repaired)
@@ -255,9 +256,9 @@ impl Validate {
         };
 
         if remaining_issues > 0 {
-            std::process::exit(2);
+            return Ok(Outcome::IssuesFound);
         }
 
-        Ok(())
+        Ok(Outcome::Success)
     }
 }

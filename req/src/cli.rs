@@ -10,6 +10,7 @@ pub mod complete;
 mod config;
 mod create;
 mod delete;
+mod exit;
 mod export;
 mod graph;
 mod init;
@@ -27,6 +28,8 @@ mod unlink;
 mod validate;
 
 use clap::ArgAction;
+pub use exit::exit_code;
+use exit::{Outcome, Stop};
 use list::List;
 use req_core::{Hrid, domain::hrid::KindString};
 use show::Show;
@@ -59,7 +62,7 @@ pub struct Cli {
 }
 
 impl Cli {
-    pub fn run(self) -> anyhow::Result<()> {
+    pub fn run(self) -> anyhow::Result<Outcome> {
         Self::setup_logging(self.verbose);
 
         let command = self.command.unwrap_or_default();
@@ -165,46 +168,44 @@ impl Default for Command {
 }
 
 impl Command {
-    fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         match self {
-            Self::Status(command) => command.run(root, out)?,
+            Self::Status(command) => return command.run(root, out),
             Self::Init(command) => command.run(&root, out)?,
             Self::Create(command) => command.run(root, out)?,
             Self::Delete(command) => command.run(root, out)?,
             Self::Link(command) => command.run(root, out)?,
             Self::Unlink(command) => command.run(root, out)?,
-            Self::Sync(command) => command.run(root, out)?,
-            Self::Review(command) => command.run(root, out)?,
-            Self::Validate(command) => command.run(root, out)?,
+            Self::Sync(command) => return command.run(root, out),
+            Self::Review(command) => return command.run(root, out),
+            Self::Validate(command) => return command.run(root, out),
             Self::Show(command) => command.run(root, out)?,
             Self::List(command) => command.run(root, out)?,
             Self::Config(command) => command.run(&root, out)?,
             Self::Kind(command) => command.run(&root, out)?,
             Self::Rename(command) => command.run(root, out)?,
             Self::Move(command) => command.run(&root, out)?,
-            Self::Export(command) => command.run(root, out)?,
+            Self::Export(command) => return command.run(root, out),
             Self::Graph(command) => command.run(root, out)?,
             Self::Complete(command) => command.run(out)?,
         }
-        Ok(())
+        Ok(Outcome::Success)
     }
 }
 
-/// Ask a yes/no question on stderr; anything but "y" cancels by exiting with
-/// status 130.
-fn confirm(question: &str) -> io::Result<()> {
+/// Ask a yes/no question on stderr; anything but "y" cancels the command.
+fn confirm(question: &str) -> anyhow::Result<()> {
     write!(io::stderr(), "\n{question} (y/N) ")?;
     let stdin = std::io::stdin();
     let mut line = String::new();
     stdin.lock().read_line(&mut line)?;
     if !line.trim().eq_ignore_ascii_case("y") {
-        writeln!(io::stderr(), "Cancelled")?;
-        std::process::exit(130);
+        anyhow::bail!(Stop::Cancelled);
     }
     Ok(())
 }
 
-fn prompt_to_proceed() -> io::Result<()> {
+fn prompt_to_proceed() -> anyhow::Result<()> {
     confirm("Proceed?")
 }
 
