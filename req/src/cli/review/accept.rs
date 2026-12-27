@@ -184,11 +184,7 @@ fn find_link(directory: &Directory, child: &Hrid, parent: &Hrid) -> Option<(Uuid
     child
         .parents
         .iter()
-        .find(|(uuid, stored)| {
-            // The stored HRID is outdated if the parent was renamed on disk.
-            let current = directory.find_by_uuid(*uuid);
-            current.map_or(&stored.hrid, |current| current.hrid) == parent
-        })
+        .find(|(_, link)| link.hrid == *parent)
         .map(|(uuid, _)| (*child.uuid, *uuid))
 }
 

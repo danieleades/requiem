@@ -5,7 +5,7 @@ use std::fs;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{A, B, C, assert_code, req, req_ok, requirement, stderr, write};
+use super::{A, B, C, assert_code, req, req_ok, requirement, stderr, stdout, write};
 
 /// SYS-001 has the parent USR-001 and the child TST-001.
 fn store() -> TempDir {
@@ -87,4 +87,26 @@ fn unknown_requirement_is_an_error() {
     let output = req(store().path(), &["show", "SYS-009"]);
     assert_code(&output, 1);
     assert!(stderr(&output).contains("Requirement SYS-009 not found"));
+}
+
+#[test]
+fn renamed_parent_is_shown_by_its_current_hrid() {
+    let tmp = TempDir::new().unwrap();
+    write(&tmp, "USR-001.md", &requirement(A, "USR-001", None));
+    let child = requirement(B, "SYS-001", Some((A, "USR-009")));
+    write(&tmp, "SYS-001.md", &child);
+
+    for args in [
+        &["show", "SYS-001"][..],
+        &["show", "SYS-001", "--output", "json"],
+        &["show", "SYS-001", "--output", "markdown"],
+        &["list"],
+        &["list", "--output", "json"],
+        &["graph"],
+        &["review"],
+    ] {
+        let output = stdout(&req(tmp.path(), args));
+        assert!(output.contains("USR-001"), "{args:?}: {output}");
+        assert!(!output.contains("USR-009"), "{args:?}: {output}");
+    }
 }
