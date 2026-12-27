@@ -7,7 +7,7 @@ use req_core::storage::load_config;
 use crate::cli::terminal::Colorize;
 
 pub fn run(root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
-    let config = load_config(root).map_err(anyhow::Error::msg)?;
+    let config = load_config(root)?;
 
     let allowed_kinds = config.allowed_kinds();
     let metadata = config.kind_metadata();

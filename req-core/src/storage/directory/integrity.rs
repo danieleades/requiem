@@ -334,7 +334,7 @@ mod tests {
         let tmp = store("not toml [[[");
         assert!(matches!(
             Directory::load_lenient(tmp.path().to_path_buf()),
-            Err(DirectoryLoadError::InvalidConfig { .. })
+            Err(DirectoryLoadError::InvalidConfig(_))
         ));
     }
 }

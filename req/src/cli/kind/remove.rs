@@ -44,7 +44,7 @@ impl Command {
 
         // Save config if any kinds were removed
         if !removed.is_empty() {
-            save_config(root, &config).map_err(anyhow::Error::msg)?;
+            save_config(root, &config)?;
 
             writeln!(
                 out,

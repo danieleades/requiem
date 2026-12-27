@@ -62,14 +62,14 @@ enum ConfigCommand {
 impl Command {
     #[instrument(skip(out))]
     pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
-        let mut config = load_config(root).map_err(anyhow::Error::msg)?;
+        let mut config = load_config(root)?;
 
         match self.command {
             ConfigCommand::Show => show(&config, out)?,
             ConfigCommand::Get { key } => get(&config, &key, out)?,
             ConfigCommand::Set { key, value } => {
                 let message = set(&mut config, &key, &value)?;
-                save_config(root, &config).map_err(anyhow::Error::msg)?;
+                save_config(root, &config)?;
                 writeln!(out, "{}", message.success())?;
                 writeln!(
                     out,

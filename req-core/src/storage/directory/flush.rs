@@ -6,7 +6,7 @@ use nonempty::NonEmpty;
 use uuid::Uuid;
 
 use super::Directory;
-use crate::{Requirement, domain::Hrid, storage::MarkdownRequirement};
+use crate::{domain::Hrid, storage::MarkdownRequirement};
 
 /// Error type for flush failures.
 #[derive(Debug, thiserror::Error)]
@@ -57,7 +57,7 @@ impl Directory {
         // in `self.paths` so a later rename can find (and queue for deletion)
         // the file this flush is about to create.
         let dirty: Vec<_> = self.dirty.iter().copied().collect();
-        let mut writes: Vec<(Uuid, Requirement, PathBuf)> = Vec::new();
+        let mut writes: Vec<(Uuid, MarkdownRequirement, PathBuf)> = Vec::new();
         for uuid in dirty {
             let Some(requirement) = self.tree.get_requirement(uuid) else {
                 // Requirement was removed since being marked dirty.
@@ -66,7 +66,7 @@ impl Directory {
             };
             let canonical = self.canonical_path_for(requirement.hrid());
             let path = self.paths.entry(uuid).or_insert(canonical).clone();
-            writes.push((uuid, requirement, path));
+            writes.push((uuid, requirement.into(), path));
         }
         // Deterministic write order (and hence deterministic flushed output).
         writes.sort_by(|a, b| a.2.cmp(&b.2));
@@ -75,11 +75,10 @@ impl Directory {
         // the flush: skipping the reconciliation phase after a rename would
         // leave two files with the same UUID and wedge the next load.
         for (uuid, requirement, path) in &writes {
-            let file = MarkdownRequirement::from(requirement.clone());
-            match file.save_to_path(path, digits) {
+            match requirement.save_to_path(path, digits) {
                 Ok(()) => {
                     self.dirty.remove(uuid);
-                    flushed.push(requirement.hrid().clone());
+                    flushed.push(requirement.hrid.clone());
                 }
                 Err(err) => {
                     failures.push((path.clone(), err));

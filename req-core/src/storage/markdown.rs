@@ -30,7 +30,7 @@ pub use frontmatter::{Parent, hrid_as_string, hrid_from_string};
 #[derive(Debug, Clone)]
 pub struct MarkdownRequirement {
     frontmatter: FrontMatter,
-    hrid: Hrid,
+    pub(super) hrid: Hrid,
     title: String,
     body: String,
 }
@@ -115,12 +115,9 @@ impl MarkdownRequirement {
     ///
     /// Returns an error if the file cannot be created or written to.
     pub fn save_to_path(&self, file_path: &Path, digits: usize) -> io::Result<()> {
-        let dir = file_path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(dir)?;
-
+        if let Some(directory) = file_path.parent() {
+            std::fs::create_dir_all(directory)?;
+        }
         let mut content = Vec::new();
         self.write(&mut content, digits)?;
         write_atomically(file_path, &content)

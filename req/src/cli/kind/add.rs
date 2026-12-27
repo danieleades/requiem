@@ -58,7 +58,7 @@ impl Command {
 
         // Save config if any kinds were added
         if !added.is_empty() || self.description.is_some() {
-            save_config(root, &config).map_err(anyhow::Error::msg)?;
+            save_config(root, &config)?;
 
             if !added.is_empty() {
                 writeln!(

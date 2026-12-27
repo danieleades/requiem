@@ -16,6 +16,37 @@ pub fn config_path(root: &Path) -> PathBuf {
     root.join(".req/config.toml")
 }
 
+/// Errors that can occur when reading or writing the configuration.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    /// The file exists but could not be read.
+    #[error("Failed to read config file {}: {error}", .path.display())]
+    Read {
+        /// The path of the config file.
+        path: PathBuf,
+        /// The underlying error.
+        error: io::Error,
+    },
+
+    /// The file is not a valid configuration.
+    #[error("Failed to parse config file {}: {error}", .path.display())]
+    Parse {
+        /// The path of the config file.
+        path: PathBuf,
+        /// The underlying error.
+        error: Box<toml::de::Error>,
+    },
+
+    /// The file could not be written.
+    #[error("Failed to write config file {}: {error}", .path.display())]
+    Write {
+        /// The path of the config file.
+        path: PathBuf,
+        /// The underlying error.
+        error: io::Error,
+    },
+}
+
 /// Load the configuration of the store at `root`, or the defaults if it has
 /// none.
 ///
@@ -23,14 +54,17 @@ pub fn config_path(root: &Path) -> PathBuf {
 ///
 /// Returns an error if the file exists but cannot be read or is invalid. Using
 /// the defaults then could reinterpret the whole store.
-pub fn load_config(root: &Path) -> Result<Config, String> {
+pub fn load_config(root: &Path) -> Result<Config, ConfigError> {
     let path = config_path(root);
-    if !path.exists() {
-        return Ok(Config::default());
-    }
-    let content =
-        std::fs::read_to_string(path).map_err(|e| format!("Failed to read config file: {e}"))?;
-    parse(&content).map_err(|e| format!("Failed to parse config file: {e}"))
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Config::default()),
+        Err(error) => return Err(ConfigError::Read { path, error }),
+    };
+    parse(&content).map_err(|error| ConfigError::Parse {
+        path,
+        error: Box::new(error),
+    })
 }
 
 fn parse(content: &str) -> Result<Config, toml::de::Error> {
@@ -42,17 +76,18 @@ fn parse(content: &str) -> Result<Config, toml::de::Error> {
 /// # Errors
 ///
 /// Returns an error if the root doesn't exist or the file cannot be written.
-pub fn save_config(root: &Path, config: &Config) -> Result<(), String> {
-    let content = toml::to_string_pretty(&Versions::from(config))
-        .map_err(|e| format!("Failed to serialize config: {e}"))?;
-    let write = || -> io::Result<()> {
-        let directory = root.join(".req");
-        if !directory.exists() {
-            std::fs::create_dir(directory)?;
-        }
-        write_atomically(&config_path(root), content.as_bytes())
-    };
-    write().map_err(|e| format!("Failed to write config file: {e}"))
+pub fn save_config(root: &Path, config: &Config) -> Result<(), ConfigError> {
+    let path = config_path(root);
+    write(root, &path, config).map_err(|error| ConfigError::Write { path, error })
+}
+
+fn write(root: &Path, path: &Path, config: &Config) -> io::Result<()> {
+    let content = toml::to_string_pretty(&Versions::from(config)).map_err(io::Error::other)?;
+    let directory = root.join(".req");
+    if !directory.exists() {
+        std::fs::create_dir(directory)?;
+    }
+    write_atomically(path, content.as_bytes())
 }
 
 /// The serialized versions of the configuration.
@@ -198,13 +233,22 @@ subfolders_are_namespaces = true
     fn unusable_file_is_an_error() {
         let tmp = store("_version = \"1\"\ndigits = \"three\"\n");
         let error = load_config(tmp.path()).unwrap_err();
-        assert!(error.starts_with("Failed to parse config file:"));
+        assert!(matches!(error, ConfigError::Parse { .. }));
 
         let path = config_path(tmp.path());
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         let error = load_config(tmp.path()).unwrap_err();
-        assert!(error.starts_with("Failed to read config file:"));
+        assert!(matches!(error, ConfigError::Read { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreachable_file_is_not_treated_as_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(".req"), "not a directory").unwrap();
+        let error = load_config(tmp.path()).unwrap_err();
+        assert!(matches!(error, ConfigError::Read { .. }));
     }
 
     #[test]

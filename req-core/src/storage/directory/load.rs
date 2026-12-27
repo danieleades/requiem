@@ -15,7 +15,7 @@ use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, in
 use crate::{
     Requirement,
     domain::{Hrid, Tree, TreeInsertError},
-    storage::{LoadError, MarkdownRequirement, config_path, load_config},
+    storage::{ConfigError, LoadError, MarkdownRequirement, load_config},
 };
 
 /// Error type for directory loading operations.
@@ -50,12 +50,7 @@ pub enum DirectoryLoadError {
     },
 
     /// The `.req/config.toml` file exists but could not be read or parsed.
-    InvalidConfig {
-        /// The path of the config file.
-        path: PathBuf,
-        /// A description of the failure.
-        message: String,
-    },
+    InvalidConfig(ConfigError),
 
     /// The requirements directory could not be traversed.
     Walk(#[from] walkdir::Error),
@@ -107,9 +102,7 @@ impl fmt::Display for DirectoryLoadError {
                      <PARENT>'"
                 )
             }
-            Self::InvalidConfig { path, message } => {
-                write!(f, "Failed to load config {}: {}", path.display(), message)
-            }
+            Self::InvalidConfig(error) => write!(f, "{error}"),
             Self::Walk(error) => {
                 write!(f, "Failed to traverse requirements directory: {error}")
             }
@@ -200,10 +193,7 @@ impl Loaded {
 /// Read every requirement below the root, collecting problems with individual
 /// files rather than failing on them.
 pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
-    let config = load_config(&root).map_err(|message| DirectoryLoadError::InvalidConfig {
-        path: config_path(&root),
-        message,
-    })?;
+    let config = load_config(&root).map_err(DirectoryLoadError::InvalidConfig)?;
     let results: Vec<_> = collect_markdown_paths(&root)?
         .par_iter()
         .map(|path| load_requirement(path))
@@ -380,6 +370,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{super::setup_temp_directory, *};
+    use crate::domain::Config;
 
     #[test]
     fn load_all_reads_all_saved_requirements() {
@@ -499,16 +490,13 @@ mod tests {
         std::fs::write(req_dir.join("config.toml"), "not valid toml [[[").unwrap();
 
         let result = Directory::new(tmp.path().to_path_buf());
-        assert!(matches!(
-            result,
-            Err(DirectoryLoadError::InvalidConfig { .. })
-        ));
+        assert!(matches!(result, Err(DirectoryLoadError::InvalidConfig(_))));
     }
 
     #[test]
     fn new_defaults_when_config_missing() {
         let (_tmp, dir) = setup_temp_directory();
-        assert_eq!(dir.config, crate::domain::Config::default());
+        assert_eq!(dir.config, Config::default());
     }
 
     #[test]
