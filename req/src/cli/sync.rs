@@ -5,7 +5,7 @@ use std::{io::Write, path::PathBuf};
 use req_core::Directory;
 use tracing::instrument;
 
-use crate::cli::terminal::Colorize;
+use crate::cli::{exit::Outcome, terminal::Colorize};
 
 /// What to synchronize
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -45,7 +45,7 @@ pub struct Command {
 
 impl Command {
     #[instrument(skip(out))]
-    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         let mut directory = Directory::new(root)?;
         let stale = match self.what {
             SyncWhat::Parents | SyncWhat::All => directory.check_hrid_drift(),
@@ -60,7 +60,7 @@ impl Command {
             if !self.quiet {
                 writeln!(out, "{}", "✅ Nothing to synchronize.".success())?;
             }
-            return Ok(());
+            return Ok(Outcome::Success);
         }
 
         // Report conflicts before showing a plan that can't be carried out.
@@ -91,10 +91,10 @@ impl Command {
         }
 
         if self.check {
-            std::process::exit(2);
+            return Ok(Outcome::IssuesFound);
         }
         if self.dry_run {
-            return Ok(());
+            return Ok(Outcome::Success);
         }
         if confirm {
             super::prompt_to_proceed()?;
@@ -111,6 +111,6 @@ impl Command {
         if !self.quiet {
             writeln!(out, "{}", "✅ Synchronized.".success())?;
         }
-        Ok(())
+        Ok(Outcome::Success)
     }
 }

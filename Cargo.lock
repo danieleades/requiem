@@ -930,6 +930,7 @@ dependencies = [
  "supports-color",
  "tempfile",
  "terminal_size",
+ "thiserror",
  "toml",
  "tracing",
  "tracing-subscriber",

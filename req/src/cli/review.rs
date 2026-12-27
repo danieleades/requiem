@@ -9,6 +9,7 @@ use std::{io::Write, path::PathBuf};
 use req_core::{Directory, Hrid, SuspectLink};
 use tracing::instrument;
 
+use super::exit::Outcome;
 use crate::cli::{parse_hrid, terminal::Colorize};
 
 mod accept;
@@ -100,7 +101,7 @@ enum GroupBy {
 
 impl Command {
     #[instrument(skip(out))]
-    pub fn run(self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    pub fn run(self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         // If --accept flag is used, handle accept logic
         if self.accept {
             return self.run_accept(path, out);
@@ -159,11 +160,10 @@ impl Command {
             }
         }
 
-        // Exit with code 2 to indicate suspect links exist (for CI)
         if !suspect_links.is_empty() {
-            std::process::exit(2);
+            return Ok(Outcome::IssuesFound);
         }
-        Ok(())
+        Ok(Outcome::Success)
     }
 
     /// Apply the `--child`, `--parent`, and `--kind` filters in place.

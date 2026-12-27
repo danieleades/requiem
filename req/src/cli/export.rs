@@ -17,7 +17,7 @@ use std::{
 use anyhow::{Context, bail};
 use req_core::Directory;
 
-use crate::cli::terminal::Colorize;
+use crate::cli::{exit::Outcome, terminal::Colorize};
 
 /// Marker opening the generated region of a `SUMMARY.md`.
 const START_MARKER: &str = "<!-- requiem:summary:start -->";
@@ -35,7 +35,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         match self {
             Self::Summary(command) => command.run(root, out),
         }
@@ -60,7 +60,7 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         let file = self.file.unwrap_or_else(|| root.join("SUMMARY.md"));
         let directory = Directory::new(root)?;
 
@@ -82,7 +82,7 @@ impl Summary {
                     format!("✅ {} is up to date", file.display()).success()
                 )?;
             }
-            return Ok(());
+            return Ok(Outcome::Success);
         }
 
         if self.check {
@@ -98,7 +98,7 @@ impl Summary {
                     .warning()
                 )?;
             }
-            std::process::exit(2);
+            return Ok(Outcome::IssuesFound);
         }
 
         fs::write(&file, updated).with_context(|| format!("failed to write {}", file.display()))?;
@@ -115,7 +115,7 @@ impl Summary {
                 .success()
             )?;
         }
-        Ok(())
+        Ok(Outcome::Success)
     }
 }
 

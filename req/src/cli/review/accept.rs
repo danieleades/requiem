@@ -4,40 +4,42 @@ use std::{
     collections::HashSet,
     io::{self, Write},
     path::PathBuf,
-    process,
 };
 
+use anyhow::bail;
 use req_core::{AcceptResult, Directory, Hrid, SuspectLink};
 use tracing::instrument;
 use uuid::Uuid;
 
 use super::Command;
-use crate::cli::terminal::Colorize;
-
-/// Exit code when suspect links matching the request remain.
-const EXIT_SUSPECT: i32 = 2;
-/// Exit code for usage errors (`EX_USAGE` from `sysexits.h`).
-const EXIT_USAGE: i32 = 64;
+use crate::cli::{
+    exit::{Outcome, Stop},
+    terminal::Colorize,
+};
 
 impl Command {
     /// Handle accepting suspect links
     #[instrument(skip(out))]
-    pub(super) fn run_accept(self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    pub(super) fn run_accept(self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         if self.all {
             return self.accept_filtered(path, out);
         }
 
         let (Some(child), Some(parent)) = (&self.child, &self.parent) else {
-            usage_error("--accept requires either --all or both --child and --parent");
+            bail!(Stop::Usage(
+                "--accept requires either --all or both --child and --parent".to_string()
+            ));
         };
         if self.kind.is_some() {
-            usage_error("--kind can only be combined with --accept when --all is given");
+            bail!(Stop::Usage(
+                "--kind can only be combined with --accept when --all is given".to_string()
+            ));
         }
         self.accept_single(path, child, parent, out)
     }
 
     /// Accept every suspect link matching the filters.
-    fn accept_filtered(&self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+    fn accept_filtered(&self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
         let mut directory = Directory::new(path)?;
         let digits = directory.config().digits();
         let mut suspect_links = directory.suspect_links();
@@ -45,7 +47,7 @@ impl Command {
 
         if suspect_links.is_empty() {
             writeln!(out, "No suspect links to accept.")?;
-            return Ok(());
+            return Ok(Outcome::Success);
         }
 
         // There is no fingerprint to accept when the parent isn't loaded.
@@ -81,7 +83,7 @@ impl Command {
             }
 
             if self.dry_run {
-                process::exit(EXIT_SUSPECT);
+                return Ok(Outcome::IssuesFound);
             }
             if !self.yes {
                 crate::cli::prompt_to_proceed()?;
@@ -105,10 +107,10 @@ impl Command {
                 "{}",
                 format!("⚠️  {} suspect links remain", missing.len()).warning()
             )?;
-            process::exit(EXIT_SUSPECT);
+            return Ok(Outcome::IssuesFound);
         }
 
-        Ok(())
+        Ok(Outcome::Success)
     }
 
     /// Accept the link between one child and one parent.
@@ -118,16 +120,16 @@ impl Command {
         child: &Hrid,
         parent: &Hrid,
         out: &mut impl Write,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Outcome> {
         let mut directory = Directory::new(path)?;
         let digits = directory.config().digits();
 
         let Some((child_uuid, parent_uuid)) = find_link(&directory, child, parent) else {
-            usage_error(&format!(
+            bail!(Stop::Usage(format!(
                 "Unable to find parent {} for child {}",
                 parent.display(digits),
                 child.display(digits)
-            ))
+            )));
         };
 
         let Some(link) = directory
@@ -136,12 +138,12 @@ impl Command {
             .find(|link| link.child_uuid == child_uuid && link.parent_uuid == parent_uuid)
         else {
             writeln!(out, "No changes: link already up-to-date.")?;
-            return Ok(());
+            return Ok(Outcome::Success);
         };
 
         if directory.find_by_uuid(parent_uuid).is_none() {
             report_missing_parent(child, parent, digits)?;
-            process::exit(EXIT_SUSPECT);
+            return Ok(Outcome::IssuesFound);
         }
 
         if self.dry_run || !self.yes {
@@ -155,7 +157,7 @@ impl Command {
             writeln!(out, "Current:   {}", link.current_fingerprint)?;
         }
         if self.dry_run {
-            process::exit(EXIT_SUSPECT);
+            return Ok(Outcome::IssuesFound);
         }
         if !self.yes {
             crate::cli::confirm("Accept this link?")?;
@@ -174,7 +176,7 @@ impl Command {
             .success()
         )?;
 
-        Ok(())
+        Ok(Outcome::Success)
     }
 }
 
@@ -204,10 +206,4 @@ fn report_missing_parent(child: &Hrid, parent: &Hrid, digits: usize) -> io::Resu
         )
         .warning()
     )
-}
-
-/// Report a usage error and exit.
-fn usage_error(message: &str) -> ! {
-    let _ = writeln!(io::stderr(), "{message}");
-    process::exit(EXIT_USAGE);
 }
