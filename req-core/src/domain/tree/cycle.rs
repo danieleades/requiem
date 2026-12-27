@@ -1,5 +1,6 @@
 //! Cycle detection and prevention for the requirement graph.
 
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use uuid::Uuid;
 
 use super::{CycleError, Tree};
@@ -58,9 +59,8 @@ impl Tree {
     /// If the graph has edges: `A→B→C→A`, this returns `vec![vec![A, B, C, A]]`
     #[must_use]
     pub fn detect_cycles(&self) -> Vec<Vec<Hrid>> {
-        use std::collections::HashMap;
-
-        let mut colors: HashMap<Uuid, DfsColorForDetection> = HashMap::new();
+        let mut colors =
+            FxHashMap::with_capacity_and_hasher(self.graph.node_count(), FxBuildHasher);
         let mut cycles = Vec::new();
 
         // Start DFS from each unvisited node to ensure we find all cycles
@@ -82,7 +82,7 @@ impl Tree {
     fn dfs_detect_cycles(
         &self,
         start: Uuid,
-        colors: &mut std::collections::HashMap<Uuid, DfsColorForDetection>,
+        colors: &mut FxHashMap<Uuid, DfsColorForDetection>,
         cycles: &mut Vec<Vec<Hrid>>,
     ) {
         use self::DfsColorForDetection::{Black, Gray};

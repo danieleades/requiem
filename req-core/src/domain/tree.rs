@@ -13,11 +13,12 @@
 //! - `suspect`: fingerprint-based change detection and HRID drift repair
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     num::NonZeroUsize,
 };
 
-use petgraph::graphmap::DiGraphMap;
+use petgraph::{Directed, graphmap::GraphMap};
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use uuid::Uuid;
 
 use crate::{
@@ -69,14 +70,14 @@ struct EdgeData {
 /// - HRID lookup: `BTreeMap<Hrid, Uuid>`
 /// - Relationships: `DiGraphMap<Uuid, EdgeData>` (edges are child→parent,
 ///   `EdgeData` contains parent info)
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Tree {
     /// Requirements data, keyed by UUID.
-    requirements: HashMap<Uuid, RequirementData>,
+    requirements: FxHashMap<Uuid, RequirementData>,
 
     /// HRID for each requirement, keyed by UUID.
     /// Stored separately from `RequirementData` for efficient updates.
-    hrids: HashMap<Uuid, Hrid>,
+    hrids: FxHashMap<Uuid, Hrid>,
 
     /// Forward lookup map from HRID to UUID.
     /// `BTreeMap` for Hrid range lookups.
@@ -85,18 +86,7 @@ pub struct Tree {
     /// Dependency graph. Nodes are UUIDs, edges point from child to parent.
     /// Edge data contains parent HRID and fingerprint for change detection.
     /// This is the sole source of truth for parent relationships.
-    graph: DiGraphMap<Uuid, EdgeData>,
-}
-
-impl Default for Tree {
-    fn default() -> Self {
-        Self {
-            requirements: HashMap::new(),
-            hrids: HashMap::new(),
-            hrid_to_uuid: BTreeMap::new(),
-            graph: DiGraphMap::new(),
-        }
-    }
+    graph: GraphMap<Uuid, EdgeData, Directed, FxBuildHasher>,
 }
 
 impl Tree {
@@ -105,10 +95,10 @@ impl Tree {
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            requirements: HashMap::with_capacity(capacity),
-            hrids: HashMap::with_capacity(capacity),
+            requirements: FxHashMap::with_capacity_and_hasher(capacity, FxBuildHasher),
+            hrids: FxHashMap::with_capacity_and_hasher(capacity, FxBuildHasher),
             hrid_to_uuid: BTreeMap::new(),
-            graph: DiGraphMap::with_capacity(capacity, capacity * 2),
+            graph: GraphMap::with_capacity(capacity, capacity * 2),
         }
     }
 
@@ -118,7 +108,7 @@ impl Tree {
     ///
     /// Returns an error if a requirement with the same UUID or HRID already
     /// exists.
-    pub fn insert(&mut self, requirement: Requirement) -> Result<(), TreeInsertError> {
+    pub fn insert(&mut self, mut requirement: Requirement) -> Result<(), TreeInsertError> {
         let uuid = requirement.metadata.uuid;
 
         // Check for duplicate UUID
@@ -144,12 +134,12 @@ impl Tree {
         // Add edges for parent relationships
         // Note: add_edge() will automatically create parent nodes if they don't
         // exist yet
-        for (parent_uuid, parent_info) in &requirement.metadata.parents {
+        for (parent_uuid, parent_info) in std::mem::take(&mut requirement.metadata.parents) {
             let edge_data = EdgeData {
-                parent_hrid: parent_info.hrid.clone(),
-                fingerprint: parent_info.fingerprint.clone(),
+                parent_hrid: parent_info.hrid,
+                fingerprint: parent_info.fingerprint,
             };
-            self.graph.add_edge(uuid, *parent_uuid, edge_data);
+            self.graph.add_edge(uuid, parent_uuid, edge_data);
         }
 
         // Store HRID

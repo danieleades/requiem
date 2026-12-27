@@ -20,6 +20,7 @@ jiff.workspace = true
 petgraph = "0.8"
 nonempty.workspace = true
 rayon = "1.10.0"
+rustc-hash = "2.1"
 serde.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
