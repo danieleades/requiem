@@ -22,15 +22,16 @@ use uuid::Uuid;
 
 use crate::domain::{Config, Hrid, RequirementView, Tree};
 
+mod delete;
 mod edit;
 mod flush;
 mod integrity;
 mod load;
 mod maintenance;
 
+pub use delete::{DeleteMode, DeleteRequirementError, Deletion};
 pub use edit::{
-    AddRequirementError, DeleteRequirementError, MoveRequirementError, RenameRequirementError,
-    UpdateRequirementError,
+    AddRequirementError, MoveRequirementError, RenameRequirementError, UpdateRequirementError,
 };
 pub use flush::FlushError;
 pub use integrity::{

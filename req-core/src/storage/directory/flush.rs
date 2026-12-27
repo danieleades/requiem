@@ -129,7 +129,10 @@ impl Directory {
 mod tests {
     use std::str::FromStr;
 
-    use super::{super::setup_temp_directory, *};
+    use super::{
+        super::{DeleteMode, setup_temp_directory},
+        *,
+    };
 
     #[test]
     fn rename_after_flush_removes_old_file() {
@@ -176,7 +179,10 @@ mod tests {
 
         // Delete REQ-001, then rename REQ-002 onto the freed HRID, so the
         // deleted requirement's path is also the survivor's write target.
-        dir.delete_requirement(doomed.hrid()).unwrap();
+        let deletion = dir
+            .plan_deletion(doomed.hrid(), DeleteMode::Refuse)
+            .unwrap();
+        dir.delete(&deletion).unwrap();
         dir.rename_requirement(survivor.hrid(), doomed.hrid())
             .unwrap();
         dir.flush().unwrap();
@@ -243,7 +249,10 @@ mod tests {
         std::fs::remove_file(&child_path).unwrap();
         std::fs::create_dir(&child_path).unwrap();
 
-        dir.delete_and_orphan(parent.hrid()).unwrap();
+        let deletion = dir
+            .plan_deletion(parent.hrid(), DeleteMode::Orphan)
+            .unwrap();
+        dir.delete(&deletion).unwrap();
         assert!(dir.flush().is_err());
         assert!(
             dir.root.join("SYS-001.md").exists(),

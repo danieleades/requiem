@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use req_core::storage::directory::DeleteMode;
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde_json::{Value, json};
 
@@ -331,7 +332,8 @@ async fn failed_change_does_not_leak_into_later_calls() {
         .server
         .mutate(|directory| -> Result<(String, ()), McpError> {
             let hrid = ReqMcpServer::parse_hrid("USR-001")?;
-            directory.delete_and_orphan(&hrid).unwrap();
+            let deletion = directory.plan_deletion(&hrid, DeleteMode::Orphan).unwrap();
+            directory.delete(&deletion).unwrap();
             Err(McpError::internal_error("failed part-way", None))
         })
         .await;
@@ -341,7 +343,8 @@ async fn failed_change_does_not_leak_into_later_calls() {
         .server
         .mutate(|directory| -> Result<(String, ()), McpError> {
             let hrid = ReqMcpServer::parse_hrid("USR-001")?;
-            directory.delete_and_orphan(&hrid).unwrap();
+            let deletion = directory.plan_deletion(&hrid, DeleteMode::Orphan).unwrap();
+            directory.delete(&deletion).unwrap();
             panic!("panicked part-way")
         })
         .await;
