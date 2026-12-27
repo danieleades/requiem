@@ -1,6 +1,11 @@
 //! Accepting suspect links (updating stored fingerprints).
 
-use std::{collections::HashSet, path::PathBuf, process};
+use std::{
+    collections::HashSet,
+    io::{self, Write},
+    path::PathBuf,
+    process,
+};
 
 use req_core::{AcceptResult, Directory, Hrid, SuspectLink};
 use tracing::instrument;
@@ -16,10 +21,10 @@ const EXIT_USAGE: i32 = 64;
 
 impl Command {
     /// Handle accepting suspect links
-    #[instrument]
-    pub(super) fn run_accept(self, path: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub(super) fn run_accept(self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         if self.all {
-            return self.accept_filtered(path);
+            return self.accept_filtered(path, out);
         }
 
         let (Some(child), Some(parent)) = (&self.child, &self.parent) else {
@@ -28,18 +33,18 @@ impl Command {
         if self.kind.is_some() {
             usage_error("--kind can only be combined with --accept when --all is given");
         }
-        self.accept_single(path, child, parent)
+        self.accept_single(path, child, parent, out)
     }
 
     /// Accept every suspect link matching the filters.
-    fn accept_filtered(&self, path: PathBuf) -> anyhow::Result<()> {
+    fn accept_filtered(&self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let mut directory = Directory::new(path)?;
         let digits = directory.config().digits();
         let mut suspect_links = directory.suspect_links();
         self.apply_filters(&mut suspect_links);
 
         if suspect_links.is_empty() {
-            println!("No suspect links to accept.");
+            writeln!(out, "No suspect links to accept.")?;
             return Ok(());
         }
 
@@ -49,7 +54,7 @@ impl Command {
             .partition(|link| directory.find_by_uuid(link.parent_uuid).is_some());
 
         for link in &missing {
-            report_missing_parent(&link.child_hrid, &link.parent_hrid, digits);
+            report_missing_parent(&link.child_hrid, &link.parent_hrid, digits)?;
         }
 
         if !acceptable.is_empty() {
@@ -59,17 +64,19 @@ impl Command {
                     .map(|link| link.child_uuid)
                     .collect::<HashSet<_>>()
                     .len();
-                println!(
+                writeln!(
+                    out,
                     "{} accept {} suspect links across {file_count} files:",
                     if self.dry_run { "Would" } else { "Will" },
                     acceptable.len()
-                );
+                )?;
                 for link in &acceptable {
-                    println!(
+                    writeln!(
+                        out,
                         "  {} ← {}",
                         link.child_hrid.display(digits),
                         link.parent_hrid.display(digits)
-                    );
+                    )?;
                 }
             }
 
@@ -85,17 +92,19 @@ impl Command {
             }
             directory.flush()?;
 
-            println!(
+            writeln!(
+                out,
                 "{}",
                 format!("✅ Accepted {} suspect links", acceptable.len()).success()
-            );
+            )?;
         }
 
         if !missing.is_empty() {
-            eprintln!(
+            writeln!(
+                io::stderr(),
                 "{}",
                 format!("⚠️  {} suspect links remain", missing.len()).warning()
-            );
+            )?;
             process::exit(EXIT_SUSPECT);
         }
 
@@ -103,7 +112,13 @@ impl Command {
     }
 
     /// Accept the link between one child and one parent.
-    fn accept_single(&self, path: PathBuf, child: &Hrid, parent: &Hrid) -> anyhow::Result<()> {
+    fn accept_single(
+        &self,
+        path: PathBuf,
+        child: &Hrid,
+        parent: &Hrid,
+        out: &mut impl Write,
+    ) -> anyhow::Result<()> {
         let mut directory = Directory::new(path)?;
         let digits = directory.config().digits();
 
@@ -120,23 +135,24 @@ impl Command {
             .into_iter()
             .find(|link| link.child_uuid == child_uuid && link.parent_uuid == parent_uuid)
         else {
-            println!("No changes: link already up-to-date.");
+            writeln!(out, "No changes: link already up-to-date.")?;
             return Ok(());
         };
 
         if directory.find_by_uuid(parent_uuid).is_none() {
-            report_missing_parent(child, parent, digits);
+            report_missing_parent(child, parent, digits)?;
             process::exit(EXIT_SUSPECT);
         }
 
         if self.dry_run || !self.yes {
-            println!(
+            writeln!(
+                out,
                 "Reviewing: {} ← {}",
                 child.display(digits),
                 parent.display(digits)
-            );
-            println!("Stored:    {}", link.stored_fingerprint);
-            println!("Current:   {}", link.current_fingerprint);
+            )?;
+            writeln!(out, "Stored:    {}", link.stored_fingerprint)?;
+            writeln!(out, "Current:   {}", link.current_fingerprint)?;
         }
         if self.dry_run {
             process::exit(EXIT_SUSPECT);
@@ -147,7 +163,8 @@ impl Command {
 
         accept_link(&mut directory, &link)?;
         directory.flush()?;
-        println!(
+        writeln!(
+            out,
             "{}",
             format!(
                 "✅ Accepted {} ← {}",
@@ -155,7 +172,7 @@ impl Command {
                 parent.display(digits)
             )
             .success()
-        );
+        )?;
 
         Ok(())
     }
@@ -180,8 +197,9 @@ fn accept_link(directory: &mut Directory, link: &SuspectLink) -> anyhow::Result<
     Ok(directory.accept_suspect_link(link.child_hrid.clone(), link.parent_hrid.clone())?)
 }
 
-fn report_missing_parent(child: &Hrid, parent: &Hrid, digits: usize) {
-    eprintln!(
+fn report_missing_parent(child: &Hrid, parent: &Hrid, digits: usize) -> io::Result<()> {
+    writeln!(
+        io::stderr(),
         "{}",
         format!(
             "⚠️  Cannot accept {} ← {}: parent requirement is missing",
@@ -189,11 +207,11 @@ fn report_missing_parent(child: &Hrid, parent: &Hrid, digits: usize) {
             parent.display(digits)
         )
         .warning()
-    );
+    )
 }
 
 /// Report a usage error and exit.
 fn usage_error(message: &str) -> ! {
-    eprintln!("{message}");
+    let _ = writeln!(io::stderr(), "{message}");
     process::exit(EXIT_USAGE);
 }

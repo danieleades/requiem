@@ -1,6 +1,6 @@
 //! The `req kind add` subcommand: add a kind to the allowed list.
 
-use std::path::Path;
+use std::{io::Write, path::Path};
 
 use req_core::domain::hrid::KindString;
 use tracing::instrument;
@@ -19,8 +19,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, config_path: &Path, root: &Path) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, config_path: &Path, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
         let directory = super::load(config_path, root)?;
         let mut config = directory.config().clone();
 
@@ -63,28 +63,31 @@ impl Command {
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
 
             if !added.is_empty() {
-                println!(
+                writeln!(
+                    out,
                     "{}",
                     format!("✅ Added {} kind(s): {}", added.len(), added.join(", ")).success()
-                );
+                )?;
             }
             if let Some(description) = &self.description {
-                println!(
+                writeln!(
+                    out,
                     "{}",
                     format!(
                         "ℹ️  Description set for: {} ({description})",
                         touched.join(", ")
                     )
                     .dim()
-                );
+                )?;
             }
         }
 
         if !already_exists.is_empty() {
-            println!(
+            writeln!(
+                out,
                 "{}",
                 format!("ℹ️  Already registered: {}", already_exists.join(", ")).dim()
-            );
+            )?;
         }
 
         Ok(())

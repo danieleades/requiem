@@ -1,6 +1,6 @@
 //! The `req kind remove` subcommand: remove a kind from the allowed list.
 
-use std::path::Path;
+use std::{io::Write, path::Path};
 
 use tracing::instrument;
 
@@ -14,8 +14,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, config_path: &Path, root: &Path) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, config_path: &Path, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
         let directory = super::load(config_path, root)?;
         let mut config = directory.config().clone();
 
@@ -47,7 +47,8 @@ impl Command {
                 .save(config_path)
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-            println!(
+            writeln!(
+                out,
                 "{}",
                 format!(
                     "✅ Removed {} kind(s): {}",
@@ -55,14 +56,15 @@ impl Command {
                     removed.join(", ")
                 )
                 .success()
-            );
+            )?;
         }
 
         if !not_found.is_empty() {
-            println!(
+            writeln!(
+                out,
                 "{}",
                 format!("ℹ️  Not found: {}", not_found.join(", ")).dim()
-            );
+            )?;
         }
 
         Ok(())

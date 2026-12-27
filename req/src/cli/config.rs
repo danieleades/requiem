@@ -1,6 +1,9 @@
 //! The `req config` command: show or modify repository configuration.
 
-use std::path::Path;
+use std::{
+    io::{self, Write},
+    path::Path,
+};
 
 use req_core::Config;
 use tracing::instrument;
@@ -54,8 +57,8 @@ enum ConfigCommand {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: &Path) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
         let config_path = root.join(".req/config.toml");
         let mut config = if config_path.exists() {
             Config::load(&config_path).map_err(|e| anyhow::anyhow!("{e}"))?
@@ -64,24 +67,28 @@ impl Command {
         };
 
         match self.command {
-            ConfigCommand::Show => show(&config),
-            ConfigCommand::Get { key } => get(&config, &key)?,
+            ConfigCommand::Show => show(&config, out)?,
+            ConfigCommand::Get { key } => get(&config, &key, out)?,
             ConfigCommand::Set { key, value } => {
                 let message = set(&mut config, &key, &value)?;
                 config
                     .save(&config_path)
                     .map_err(|e| anyhow::anyhow!("{e}"))?;
-                println!("{}", message.success());
-                println!("Run 'req sync --what paths' to move any files that are now misplaced.");
+                writeln!(out, "{}", message.success())?;
+                writeln!(
+                    out,
+                    "Run 'req sync --what paths' to move any files that are now misplaced."
+                )?;
             }
         }
         Ok(())
     }
 }
 
-fn show(config: &Config) {
-    println!("Configuration:");
-    println!(
+fn show(config: &Config, out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, "Configuration:")?;
+    writeln!(
+        out,
         "  subfolders_are_namespaces: {} ({})",
         config.subfolders_are_namespaces,
         if config.subfolders_are_namespaces {
@@ -89,23 +96,24 @@ fn show(config: &Config) {
         } else {
             "filename mode".dim()
         }
-    );
-    println!("  digits: {}", config.digits());
+    )?;
+    writeln!(out, "  digits: {}", config.digits())?;
     if config.allowed_kinds().is_empty() {
-        println!("  allowed_kinds: {} (all kinds allowed)", "[]".dim());
+        writeln!(out, "  allowed_kinds: {} (all kinds allowed)", "[]".dim())?;
     } else {
-        println!("  allowed_kinds: {:?}", config.allowed_kinds());
+        writeln!(out, "  allowed_kinds: {:?}", config.allowed_kinds())?;
     }
+    Ok(())
 }
 
-fn get(config: &Config, key: &str) -> anyhow::Result<()> {
+fn get(config: &Config, key: &str, out: &mut impl Write) -> anyhow::Result<()> {
     match key {
-        "subfolders_are_namespaces" => println!("{}", config.subfolders_are_namespaces),
-        "digits" => println!("{}", config.digits()),
-        "allowed_kinds" if config.allowed_kinds().is_empty() => println!("[]"),
+        "subfolders_are_namespaces" => writeln!(out, "{}", config.subfolders_are_namespaces)?,
+        "digits" => writeln!(out, "{}", config.digits())?,
+        "allowed_kinds" if config.allowed_kinds().is_empty() => writeln!(out, "[]")?,
         "allowed_kinds" => {
             for kind in config.allowed_kinds() {
-                println!("{kind}");
+                writeln!(out, "{kind}")?;
             }
         }
         _ => anyhow::bail!(

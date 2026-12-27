@@ -1,6 +1,10 @@
 //! The `req delete` command: delete a requirement.
 
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    io::{self, Write},
+    path::PathBuf,
+};
 
 use req_core::{Directory, Hrid};
 use tracing::instrument;
@@ -33,8 +37,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let mut directory = Directory::new(root)?;
         let digits = directory.config().digits();
 
@@ -47,15 +51,16 @@ impl Command {
         let children = directory.children_of(&hrid);
 
         if !children.is_empty() && !self.cascade && !self.orphan {
-            eprintln!("{} has children:", hrid.display(digits));
+            writeln!(io::stderr(), "{} has children:", hrid.display(digits))?;
             for child in &children {
-                eprintln!("  • {}", child.display(digits));
+                writeln!(io::stderr(), "  • {}", child.display(digits))?;
             }
-            eprintln!(
+            writeln!(
+                io::stderr(),
                 "\n{}",
                 "Use --cascade to delete with orphaned descendants, or --orphan to unlink children"
                     .dim()
-            );
+            )?;
             anyhow::bail!("Cannot delete requirement with children");
         }
 
@@ -73,21 +78,22 @@ impl Command {
                 .collect();
 
             let verb = if self.dry_run { "Would" } else { "Will" };
-            println!("{verb} delete:");
+            writeln!(out, "{verb} delete:")?;
             for hrid in &to_delete {
-                println!("  • {}", hrid.display(digits));
+                writeln!(out, "  • {}", hrid.display(digits))?;
             }
             if !to_unlink.is_empty() {
-                println!("\n{verb} keep, but unlink from deleted parents:");
+                writeln!(out, "\n{verb} keep, but unlink from deleted parents:")?;
                 for hrid in &to_unlink {
-                    println!("  • {}", hrid.display(digits));
+                    writeln!(out, "  • {}", hrid.display(digits))?;
                 }
             }
-            println!(
+            writeln!(
+                out,
                 "\nTotal: {} to delete, {} to unlink",
                 to_delete.len(),
                 to_unlink.len()
-            );
+            )?;
         }
         if self.dry_run {
             return Ok(());
@@ -102,10 +108,11 @@ impl Command {
         }
         directory.flush()?;
 
-        println!(
+        writeln!(
+            out,
             "{}",
             format!("✅ Deleted {} requirement(s)", to_delete.len()).success()
-        );
+        )?;
         Ok(())
     }
 }

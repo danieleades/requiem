@@ -1,6 +1,10 @@
 //! The `req show` command: show detailed information about a requirement.
 
-use std::{path::PathBuf, process};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+    process,
+};
 
 use clap::Parser;
 use req_core::{Directory, Hrid};
@@ -38,8 +42,8 @@ enum OutputFormat {
 }
 
 impl Show {
-    #[instrument(level = "debug", skip(self))]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(level = "debug", skip(self, out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let directory = Directory::new(root)?;
         let digits = directory.config().digits();
 
@@ -55,46 +59,52 @@ impl Show {
 
         // Display based on output format
         match self.output {
-            OutputFormat::Pretty => self.output_pretty(&directory, &req, digits),
-            OutputFormat::Json => self.output_json(&directory, &req, digits)?,
-            OutputFormat::Markdown => self.output_markdown(&directory, &req),
-            OutputFormat::Raw => Self::output_raw(&directory, &self.hrid)?,
+            OutputFormat::Pretty => self.output_pretty(&directory, &req, digits, out)?,
+            OutputFormat::Json => self.output_json(&directory, &req, digits, out)?,
+            OutputFormat::Markdown => self.output_markdown(&directory, &req, out)?,
+            OutputFormat::Raw => Self::output_raw(&directory, &self.hrid, out)?,
         }
 
         Ok(())
     }
 
-    fn output_pretty(&self, directory: &Directory, req: &req_core::RequirementView, digits: usize) {
+    fn output_pretty(
+        &self,
+        directory: &Directory,
+        req: &req_core::RequirementView,
+        digits: usize,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         // Header
-        println!("# {}", req.hrid.display(digits));
-        println!("{}\n", req.title);
+        writeln!(out, "# {}", req.hrid.display(digits))?;
+        writeln!(out, "{}\n", req.title)?;
 
         // Metadata
-        println!("{}", "Metadata".dim());
-        println!("  Kind:      {}", req.hrid.kind());
+        writeln!(out, "{}", "Metadata".dim())?;
+        writeln!(out, "  Kind:      {}", req.hrid.kind())?;
         let ns = req.hrid.namespace();
         if !ns.is_empty() {
-            println!("  Namespace: {}", ns.join("-"));
+            writeln!(out, "  Namespace: {}", ns.join("-"))?;
         }
-        println!("  UUID:      {}", req.uuid);
-        println!("  Created:   {}", req.created);
+        writeln!(out, "  UUID:      {}", req.uuid)?;
+        writeln!(out, "  Created:   {}", req.created)?;
 
         // File path
         if let Some(path) = directory.path_for(req.hrid) {
-            println!("  Path:      {}", path.display());
+            writeln!(out, "  Path:      {}", path.display())?;
         }
 
         // Tags
         if !req.tags.is_empty() {
-            println!("\n{}", "Tags".dim());
+            writeln!(out, "\n{}", "Tags".dim())?;
             for tag in req.tags {
-                println!("  • {tag}");
+                writeln!(out, "  • {tag}")?;
             }
         }
 
         // Parents
         if !req.parents.is_empty() {
-            println!("\n{}", "Parents".dim());
+            writeln!(out, "\n{}", "Parents".dim())?;
             let suspect_links = directory.suspect_links();
             for (parent_uuid, parent_info) in &req.parents {
                 // Check if this link is suspect
@@ -103,29 +113,31 @@ impl Show {
                     .any(|link| link.child_uuid == *req.uuid && link.parent_uuid == *parent_uuid);
 
                 let indicator = if is_suspect { " ⚠️" } else { "" };
-                println!(
+                writeln!(
+                    out,
                     "  • {} ({}){indicator}",
                     parent_info.hrid.display(digits),
                     parent_uuid
-                );
+                )?;
             }
         }
 
         // Children
         if !req.children.is_empty() {
-            println!("\n{}", "Children".dim());
+            writeln!(out, "\n{}", "Children".dim())?;
             for child_uuid in &req.children {
                 if let Some(child) = directory.find_by_uuid(*child_uuid) {
-                    println!("  • {} ({})", child.hrid.display(digits), child_uuid);
+                    writeln!(out, "  • {} ({})", child.hrid.display(digits), child_uuid)?;
                 }
             }
         }
 
         // Content
         if self.with_content && !req.body.is_empty() {
-            println!("\n{}", "Content".dim());
-            println!("{}", req.body);
+            writeln!(out, "\n{}", "Content".dim())?;
+            writeln!(out, "{}", req.body)?;
         }
+        Ok(())
     }
 
     fn output_json(
@@ -133,6 +145,7 @@ impl Show {
         directory: &Directory,
         req: &req_core::RequirementView,
         digits: usize,
+        out: &mut impl Write,
     ) -> anyhow::Result<()> {
         use serde_json::json;
 
@@ -188,61 +201,68 @@ impl Show {
             output["body"] = json!(req.body);
         }
 
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        writeln!(out, "{}", serde_json::to_string_pretty(&output)?)?;
         Ok(())
     }
 
-    fn output_markdown(&self, directory: &Directory, req: &req_core::RequirementView) {
+    fn output_markdown(
+        &self,
+        directory: &Directory,
+        req: &req_core::RequirementView,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         // Output as markdown that could be used in documentation
-        println!(
+        writeln!(
+            out,
             "# {} {}\n",
             req.hrid.display(directory.config().digits()),
             req.title
-        );
+        )?;
 
         // Metadata table
-        println!("| Property | Value |");
-        println!("| --- | --- |");
-        println!("| Kind | {} |", req.hrid.kind());
+        writeln!(out, "| Property | Value |")?;
+        writeln!(out, "| --- | --- |")?;
+        writeln!(out, "| Kind | {} |", req.hrid.kind())?;
         let ns = req.hrid.namespace();
         if !ns.is_empty() {
-            println!("| Namespace | {} |", ns.join("-"));
+            writeln!(out, "| Namespace | {} |", ns.join("-"))?;
         }
-        println!("| UUID | `{}` |", req.uuid);
-        println!("| Created | {} |", req.created);
+        writeln!(out, "| UUID | `{}` |", req.uuid)?;
+        writeln!(out, "| Created | {} |", req.created)?;
 
         if !req.parents.is_empty() {
-            println!("\n## Parents\n");
+            writeln!(out, "\n## Parents\n")?;
             for (_uuid, info) in &req.parents {
                 let hrid_display = info.hrid.display(directory.config().digits());
-                println!("- [{hrid_display}]({hrid_display}.md)");
+                writeln!(out, "- [{hrid_display}]({hrid_display}.md)")?;
             }
         }
 
         if !req.children.is_empty() {
-            println!("\n## Children\n");
+            writeln!(out, "\n## Children\n")?;
             for child_uuid in &req.children {
                 if let Some(child) = directory.find_by_uuid(*child_uuid) {
                     let hrid_display = child.hrid.display(directory.config().digits());
-                    println!("- [{hrid_display}]({hrid_display}.md)");
+                    writeln!(out, "- [{hrid_display}]({hrid_display}.md)")?;
                 }
             }
         }
 
         if self.with_content && !req.body.is_empty() {
-            println!("\n## Content\n");
-            println!("{}", req.body);
+            writeln!(out, "\n## Content\n")?;
+            writeln!(out, "{}", req.body)?;
         }
+        Ok(())
     }
 
-    fn output_raw(directory: &Directory, hrid: &Hrid) -> anyhow::Result<()> {
+    fn output_raw(directory: &Directory, hrid: &Hrid, out: &mut impl Write) -> anyhow::Result<()> {
         // Output the raw markdown file content
         let Some(path) = directory.path_for(hrid) else {
             anyhow::bail!("Path not found for requirement");
         };
 
         let content = std::fs::read_to_string(path)?;
-        print!("{content}");
+        write!(out, "{content}")?;
         Ok(())
     }
 

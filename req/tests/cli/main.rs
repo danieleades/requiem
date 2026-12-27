@@ -101,3 +101,48 @@ fn snapshot(tmp: &TempDir) -> Vec<(String, String)> {
 const A: &str = "00000000-0000-4000-8000-00000000000a";
 const B: &str = "00000000-0000-4000-8000-00000000000b";
 const C: &str = "00000000-0000-4000-8000-00000000000c";
+
+#[test]
+fn closed_pipe_stops_quietly() {
+    let tmp = TempDir::new().unwrap();
+    write(&tmp, "USR-001.md", &requirement(A, "USR-001", None));
+    let child = requirement(B, "SYS-001", Some((A, "USR-001")));
+    write(&tmp, "SYS-001.md", &child);
+
+    for args in [
+        &["status"][..],
+        &["list"],
+        &["list", "--output", "json"],
+        &["show", "SYS-001"],
+        &["graph"],
+        &["config", "show"],
+        &["complete", "bash"],
+        // These would otherwise exit with 2 because of the suspect link.
+        &["review"],
+        &["validate"],
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_req"))
+            .arg("--root")
+            .arg(tmp.path())
+            .args(args)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert_eq!(stderr(&output), "", "{args:?}");
+        assert_code(&output, 141);
+    }
+
+    // Here stderr is the closed pipe.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_req"))
+        .arg("--root")
+        .arg(tmp.path())
+        .args(["delete", "USR-001"])
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(141));
+}

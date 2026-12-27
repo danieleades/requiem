@@ -1,5 +1,7 @@
 //! Output formatting for validation results.
 
+use std::io::{self, Write};
+
 use serde_json::json;
 
 use super::{
@@ -9,78 +11,92 @@ use super::{
 use crate::cli::terminal::Colorize;
 
 impl Validate {
-    pub(super) fn output_table(result: &ValidationResult, checks: &[CheckType]) {
-        println!("Validating repository...\n");
+    pub(super) fn output_table(
+        result: &ValidationResult,
+        checks: &[CheckType],
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        writeln!(out, "Validating repository...\n")?;
 
         if checks.contains(&CheckType::Structure) {
             if result.structure.is_empty() {
-                println!(
+                writeln!(
+                    out,
                     "✓ Structure:  {} requirements, all valid",
                     result.total_requirements
-                );
+                )?;
             } else {
                 let line = format!("✗ Structure:  {} issues found", result.structure.len());
-                println!("{}", line.warning());
+                writeln!(out, "{}", line.warning())?;
             }
         }
 
         if checks.contains(&CheckType::Paths) {
             if result.paths.is_empty() {
-                println!("✓ Paths:      All files at canonical locations");
+                writeln!(out, "✓ Paths:      All files at canonical locations")?;
             } else {
                 let line = format!(
                     "✗ Paths:      {} files not at canonical locations",
                     result.paths.len()
                 );
-                println!("{}", line.warning());
+                writeln!(out, "{}", line.warning())?;
             }
         }
 
         if checks.contains(&CheckType::Links) {
             if result.links.is_empty() {
-                println!("✓ Links:      No broken references, cycles, or stale HRIDs");
+                writeln!(
+                    out,
+                    "✓ Links:      No broken references, cycles, or stale HRIDs"
+                )?;
             } else {
                 let line = format!(
                     "✗ Links:      {} ({})",
                     result.links.len(),
                     describe_link_counts(&result.links)
                 );
-                println!("{}", line.warning());
+                writeln!(out, "{}", line.warning())?;
             }
         }
 
         if checks.contains(&CheckType::Suspect) {
             if result.suspect.is_empty() {
-                println!("✓ Suspect:    No suspect links");
+                writeln!(out, "✓ Suspect:    No suspect links")?;
             } else {
                 let line = format!("✗ Suspect:    {} suspect links found", result.suspect.len());
-                println!("{}", line.warning());
+                writeln!(out, "{}", line.warning())?;
             }
         }
 
-        print_details(result);
+        write_details(result, out)?;
 
         // Summary
         let total_issues = result.count_total_issues();
         if total_issues > 0 {
-            println!(
+            writeln!(
+                out,
                 "\n{}",
                 format!("Summary: {total_issues} issues found").warning()
-            );
+            )?;
             if result.count_fixable_issues() > 0 {
-                println!(
+                writeln!(
+                    out,
                     "\n{}",
                     "Run 'req validate --fix' to automatically repair fixable issues".dim()
-                );
+                )?;
             }
         } else if ALL_CHECKS.iter().all(|check| checks.contains(check)) {
-            println!("\n{}", "Repository is healthy (0 issues)".success());
+            writeln!(out, "\n{}", "Repository is healthy (0 issues)".success())?;
         } else {
-            println!("\n{}", "No issues found".success());
+            writeln!(out, "\n{}", "No issues found".success())?;
         }
+        Ok(())
     }
 
-    pub(super) fn output_json(result: &ValidationResult) -> anyhow::Result<()> {
+    pub(super) fn output_json(
+        result: &ValidationResult,
+        out: &mut impl Write,
+    ) -> anyhow::Result<()> {
         let structure_issues: Vec<_> = result.structure.iter().map(structure_json).collect();
         let unblocked = result.fix_blocker.is_none();
 
@@ -160,13 +176,16 @@ impl Validate {
             }
         });
 
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        writeln!(out, "{}", serde_json::to_string_pretty(&output)?)?;
         Ok(())
     }
 
-    pub(super) fn output_summary(result: &ValidationResult) {
+    pub(super) fn output_summary(
+        result: &ValidationResult,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         let total = result.count_total_issues();
-        println!("issues={total}");
+        writeln!(out, "issues={total}")
     }
 }
 
@@ -204,62 +223,73 @@ fn structure_json(issue: &StructureIssue) -> serde_json::Value {
 }
 
 /// List every issue, grouped by check, with how to resolve it.
-fn print_details(result: &ValidationResult) {
+fn write_details(result: &ValidationResult, out: &mut impl Write) -> io::Result<()> {
     if !result.structure.is_empty() {
-        println!("\n[Structure Issues]");
+        writeln!(out, "\n[Structure Issues]")?;
         for issue in &result.structure {
-            println!("\n{}", issue.path.display());
-            println!("  ✗ {}", issue.reason);
-            println!("  → {}", issue.guidance);
+            writeln!(out, "\n{}", issue.path.display())?;
+            writeln!(out, "  ✗ {}", issue.reason)?;
+            writeln!(out, "  → {}", issue.guidance)?;
         }
     }
 
     if !result.paths.is_empty() {
-        println!("\n[Path Issues]\n");
+        writeln!(out, "\n[Path Issues]\n")?;
         for issue in &result.paths {
-            println!("{}", issue.current_path.display());
-            println!("  Expected: {}", issue.expected_path.display());
+            writeln!(out, "{}", issue.current_path.display())?;
+            writeln!(out, "  Expected: {}", issue.expected_path.display())?;
         }
     }
 
     if !result.links.is_empty() {
-        println!("\n[Link Issues]\n");
+        writeln!(out, "\n[Link Issues]\n")?;
         for issue in &result.links {
             match issue {
                 LinkIssue::CircularDependency { cycle } => {
-                    println!("Circular dependency: {}", cycle.join(" → "));
-                    println!("  → Remove one of these links: req unlink <CHILD> <PARENT>");
+                    writeln!(out, "Circular dependency: {}", cycle.join(" → "))?;
+                    writeln!(
+                        out,
+                        "  → Remove one of these links: req unlink <CHILD> <PARENT>"
+                    )?;
                 }
                 LinkIssue::BrokenReference {
                     child,
                     parent,
                     parent_uuid,
                 } => {
-                    println!(
+                    writeln!(
+                        out,
                         "Broken reference: {child} references parent {parent} (UUID: \
                          {parent_uuid}), which does not exist"
-                    );
-                    println!("  → Restore the parent, or remove it from {child}'s frontmatter");
+                    )?;
+                    writeln!(
+                        out,
+                        "  → Restore the parent, or remove it from {child}'s frontmatter"
+                    )?;
                 }
                 LinkIssue::StaleHrid { child } => {
-                    println!("Stale parent HRID in {child}");
+                    writeln!(out, "Stale parent HRID in {child}")?;
                 }
             }
         }
     }
 
     if !result.suspect.is_empty() {
-        println!("\n[Suspect Links]\n");
+        writeln!(out, "\n[Suspect Links]\n")?;
         for issue in &result.suspect {
             let note = if issue.current_fingerprint.is_none() {
                 " (parent does not exist)"
             } else {
                 ""
             };
-            println!("{} → {}{note}", issue.child, issue.parent);
+            writeln!(out, "{} → {}{note}", issue.child, issue.parent)?;
         }
-        println!("  → Run 'req review' to see details and accept changes");
+        writeln!(
+            out,
+            "  → Run 'req review' to see details and accept changes"
+        )?;
     }
+    Ok(())
 }
 
 fn describe_link_counts(links: &[LinkIssue]) -> String {

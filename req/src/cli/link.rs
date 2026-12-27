@@ -1,6 +1,6 @@
 //! The `req link` command: create a parent-child link between requirements.
 
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 use req_core::{Directory, Hrid};
 use tracing::instrument;
@@ -19,8 +19,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let mut directory = Directory::new(root)?;
         let digits = directory.config().digits();
         let child = &self.child;
@@ -34,7 +34,7 @@ impl Command {
         directory.link_requirement(&self.child, &self.parent)?;
         directory.flush()?;
 
-        println!("{msg}");
+        writeln!(out, "{msg}")?;
 
         Ok(())
     }
@@ -75,7 +75,8 @@ mod tests {
             parent: parent.hrid().clone(),
         };
 
-        link.run(root.clone()).expect("link command should succeed");
+        link.run(root.clone(), &mut std::io::sink())
+            .expect("link command should succeed");
 
         let directory = Directory::new(root).expect("failed to load directory");
         let reloaded_child = collect_child(&directory, "USR");

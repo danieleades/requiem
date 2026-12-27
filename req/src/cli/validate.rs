@@ -4,7 +4,10 @@
 //! `report`, and automatic repair in `fix`; this module holds the CLI surface
 //! and the result model.
 
-use std::path::PathBuf;
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+};
 
 use clap::Parser;
 use req_core::{Directory, storage::LenientLoad};
@@ -168,8 +171,8 @@ struct SuspectIssue {
 }
 
 impl Validate {
-    #[instrument(level = "debug", skip(self))]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(level = "debug", skip(self, out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let LenientLoad {
             directory,
             problems,
@@ -196,11 +199,12 @@ impl Validate {
             structure
         } else {
             if !structure.is_empty() && !self.quiet {
-                eprintln!(
+                writeln!(
+                    io::stderr(),
                     "Note: {} structural issues may hide others; run 'req validate --check \
                      structure'",
                     structure.len()
-                );
+                )?;
             }
             vec![]
         };
@@ -224,16 +228,16 @@ impl Validate {
         // Output results
         if !self.quiet {
             match self.output {
-                OutputFormat::Table => Self::output_table(&result, checks),
-                OutputFormat::Json => Self::output_json(&result)?,
-                OutputFormat::Summary => Self::output_summary(&result),
+                OutputFormat::Table => Self::output_table(&result, checks, out)?,
+                OutputFormat::Json => Self::output_json(&result, out)?,
+                OutputFormat::Summary => Self::output_summary(&result, out)?,
             }
         }
 
         // Handle --fix flag
         if self.fix {
             if let Some(blocker) = &result.fix_blocker {
-                eprintln!("Nothing was fixed: {blocker}");
+                writeln!(io::stderr(), "Nothing was fixed: {blocker}")?;
             } else if result.count_fixable_issues() > 0 {
                 self.apply_fixes(&result, directory)?;
             }
