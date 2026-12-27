@@ -8,7 +8,7 @@ use std::{
 };
 
 use borsh::BorshSerialize;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use uuid::Uuid;
 use xxhash_rust::xxh3::xxh3_128;
 
@@ -126,7 +126,7 @@ pub struct Metadata {
     /// change it if needed.
     pub hrid: Hrid,
     /// Timestamp recording when the requirement was created.
-    pub created: DateTime<Utc>,
+    pub created: Timestamp,
     /// Parent requirements keyed by UUID.
     pub parents: HashMap<Uuid, Parent>,
     /// YAML text of the frontmatter fields that Requiem doesn't recognise.
@@ -162,7 +162,7 @@ impl Requirement {
         let metadata = Metadata {
             uuid,
             hrid,
-            created: Utc::now(),
+            created: Timestamp::now(),
             parents: HashMap::new(),
             extra_fields: String::new(),
         };
@@ -206,7 +206,7 @@ impl Requirement {
 
     /// When the requirement was first created
     #[must_use]
-    pub const fn created(&self) -> DateTime<Utc> {
+    pub const fn created(&self) -> Timestamp {
         self.metadata.created
     }
 

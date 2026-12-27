@@ -8,8 +8,8 @@ use std::{
 };
 
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-use serde_yaml::Mapping;
 use walkdir::WalkDir;
+use yaml_serde::Mapping;
 
 use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
 use crate::{
@@ -356,7 +356,7 @@ fn load_requirement(path: &Path) -> Result<Option<(Requirement, PathBuf)>, Unpar
             .find_map(|line| line.strip_prefix(key)?.trim_start().strip_prefix(':'))
     };
     // Lines are only reliable for frontmatter that isn't valid YAML.
-    let has_version = serde_yaml::from_str::<Mapping>(&frontmatter.join("\n")).map_or_else(
+    let has_version = yaml_serde::from_str::<Mapping>(&frontmatter.join("\n")).map_or_else(
         |_| field("_version").is_some(),
         |fields| fields.contains_key("_version"),
     );

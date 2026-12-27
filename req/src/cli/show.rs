@@ -172,7 +172,7 @@ impl Show {
             "hrid": req.hrid.display(digits).to_string(),
             "kind": req.hrid.kind(),
             "uuid": req.uuid.to_string(),
-            "created": req.created.to_rfc3339(),
+            "created": req.created.to_string(),
             "title": req.title,
             "tags": req.tags,
             "parents": parents,

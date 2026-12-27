@@ -16,18 +16,18 @@ path = "src/lib.rs"
 
 [dependencies]
 borsh = { version = "1.6.0", features = ["derive"] }
-chrono.workspace = true
+jiff.workspace = true
 petgraph = "0.8"
 nonempty.workspace = true
 rayon = "1.10.0"
 serde.workspace = true
-serde_yaml = "0.9.34"
 tempfile.workspace = true
 thiserror = "2.0.12"
 toml.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 walkdir = "3.0.0"
+yaml_serde = "0.10"
 xxhash-rust = { version = "0.8.16", features = ["xxh3"] }
 
 [dev-dependencies]

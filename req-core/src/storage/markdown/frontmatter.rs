@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_yaml::Mapping;
 use uuid::Uuid;
+use yaml_serde::Mapping;
 
 use crate::domain::Hrid;
 
@@ -13,7 +13,7 @@ use crate::domain::Hrid;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct FrontMatter {
     pub(super) uuid: Uuid,
-    pub(super) created: DateTime<Utc>,
+    pub(super) created: Timestamp,
     pub(super) tags: BTreeSet<String>,
     pub(super) parents: Vec<Parent>,
     /// YAML text of the unrecognised top-level fields.
@@ -64,7 +64,7 @@ enum FrontMatterVersion {
     #[serde(rename = "1")]
     V1 {
         uuid: Uuid,
-        created: DateTime<Utc>,
+        created: Timestamp,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         tags: BTreeSet<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -76,14 +76,14 @@ enum FrontMatterVersion {
 
 impl FrontMatter {
     /// Parse the YAML between the frontmatter delimiters.
-    pub(super) fn from_yaml(yaml: &str) -> Result<Self, serde_yaml::Error> {
+    pub(super) fn from_yaml(yaml: &str) -> Result<Self, yaml_serde::Error> {
         let FrontMatterVersion::V1 {
             uuid,
             created,
             tags,
             parents,
             unknown,
-        } = serde_yaml::from_str(yaml)?;
+        } = yaml_serde::from_str(yaml)?;
 
         let extra_fields = if unknown.is_empty() {
             String::new()
@@ -101,8 +101,8 @@ impl FrontMatter {
     }
 
     /// Serialize to YAML, with the unrecognised fields last.
-    pub(super) fn to_yaml(&self) -> Result<String, serde_yaml::Error> {
-        let mut yaml = serde_yaml::to_string(&FrontMatterVersion::V1 {
+    pub(super) fn to_yaml(&self) -> Result<String, yaml_serde::Error> {
+        let mut yaml = yaml_serde::to_string(&FrontMatterVersion::V1 {
             uuid: self.uuid,
             created: self.created,
             tags: self.tags.clone(),
@@ -118,7 +118,7 @@ impl FrontMatter {
 ///
 /// The source text is kept where possible, because reserializing can change how
 /// other YAML parsers read a value (e.g. `'yes'` becomes `yes`).
-fn extra_fields_text(yaml: &str, unknown: &Mapping) -> Result<String, serde_yaml::Error> {
+fn extra_fields_text(yaml: &str, unknown: &Mapping) -> Result<String, yaml_serde::Error> {
     let mut text = String::new();
     let mut keep = false;
     for line in yaml.lines().filter(|line| !line.starts_with('#')) {
@@ -134,18 +134,16 @@ fn extra_fields_text(yaml: &str, unknown: &Mapping) -> Result<String, serde_yaml
     }
 
     // Splitting by line is wrong for unusual layouts, such as a flow mapping.
-    if serde_yaml::from_str::<Mapping>(&text).is_ok_and(|parsed| parsed == *unknown) {
+    if yaml_serde::from_str::<Mapping>(&text).is_ok_and(|parsed| parsed == *unknown) {
         Ok(text)
     } else {
-        serde_yaml::to_string(unknown)
+        yaml_serde::to_string(unknown)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroUsize;
-
-    use chrono::TimeZone;
 
     use super::*;
     use crate::domain::hrid::KindString;
@@ -160,7 +158,7 @@ mod tests {
     #[test]
     fn yaml_round_trip() {
         let uuid = Uuid::parse_str("12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53").unwrap();
-        let created = Utc.with_ymd_and_hms(2025, 7, 14, 7, 15, 0).unwrap();
+        let created = "2025-07-14T07:15:00Z".parse().unwrap();
         let tags = BTreeSet::from(["tag1".to_owned()]);
         let parents = vec![Parent {
             uuid: Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap(),

@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, ops::Index, path::PathBuf};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use req_core::{Directory, Hrid, RequirementView};
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ pub(super) struct Entry {
     pub(super) hrid: Hrid,
     pub(super) title: String,
     pub(super) tags: Vec<String>,
-    pub(super) created: DateTime<Utc>,
+    pub(super) created: Timestamp,
     pub(super) content: String,
     pub(super) parents: Vec<LinkRef>,
     pub(super) children: Vec<LinkRef>,

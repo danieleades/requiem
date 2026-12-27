@@ -160,7 +160,7 @@ pub enum LoadError {
 
     /// The YAML frontmatter could not be parsed.
     #[error("invalid YAML frontmatter: {0}")]
-    Yaml(#[from] serde_yaml::Error),
+    Yaml(#[from] yaml_serde::Error),
 
     /// The HRID could not be parsed.
     #[error("invalid HRID in title: {0}")]
@@ -258,7 +258,6 @@ impl TryFrom<MarkdownRequirement> for Requirement {
 mod tests {
     use std::{collections::BTreeSet, io::Cursor, num::NonZeroUsize};
 
-    use chrono::{TimeZone, Utc};
     use tempfile::TempDir;
     use uuid::Uuid;
 
@@ -274,7 +273,7 @@ mod tests {
 
     fn create_test_frontmatter() -> FrontMatter {
         let uuid = Uuid::parse_str("12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53").unwrap();
-        let created = Utc.with_ymd_and_hms(2025, 7, 14, 7, 15, 0).unwrap();
+        let created = "2025-07-14T07:15:00Z".parse().unwrap();
         let tags = BTreeSet::from(["tag1".to_string(), "tag2".to_string()]);
         let parents = vec![Parent {
             uuid: Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap(),
