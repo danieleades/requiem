@@ -2,6 +2,7 @@
 
 use std::{
     io::{self, Write},
+    mem::ManuallyDrop,
     path::PathBuf,
     process,
 };
@@ -44,7 +45,8 @@ enum OutputFormat {
 impl Show {
     #[instrument(level = "debug", skip(self, out))]
     pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
-        let directory = Directory::new(root)?;
+        // Freeing a large store delays the exit.
+        let directory = ManuallyDrop::new(Directory::new(root)?);
         let digits = directory.config().digits();
 
         // Find the requirement
