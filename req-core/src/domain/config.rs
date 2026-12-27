@@ -71,7 +71,8 @@ impl Config {
         toml::from_str(&content).map_err(|e| format!("Failed to parse config file: {e}"))
     }
 
-    /// Saves the configuration to a TOML file at the given path.
+    /// Saves the configuration to a TOML file at the given path, creating the
+    /// file's directory if only that is missing.
     ///
     /// # Errors
     ///
@@ -90,6 +91,9 @@ impl Config {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let write_err = |e: &dyn std::fmt::Display| format!("Failed to write config file: {e}");
+        if !dir.exists() {
+            std::fs::create_dir(dir).map_err(|e| write_err(&e))?;
+        }
         let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| write_err(&e))?;
         tmp.write_all(content.as_bytes())
             .map_err(|e| write_err(&e))?;
@@ -146,6 +150,11 @@ impl Config {
     #[must_use]
     pub fn is_kind_allowed(&self, kind: &str) -> bool {
         self.allowed_kinds.is_empty() || self.allowed_kinds.iter().any(|k| k == kind)
+    }
+
+    /// Sets the number of digits for padding HRID IDs.
+    pub const fn set_digits(&mut self, digits: usize) {
+        self.digits = digits;
     }
 
     /// Sets the `subfolders_are_namespaces` configuration option.

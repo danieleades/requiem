@@ -23,8 +23,6 @@ pub trait Colorize {
     fn success(&self) -> String;
     /// Color as warning (amber)
     fn warning(&self) -> String;
-    /// Color as info (blue)
-    fn info(&self) -> String;
     /// Dim the text
     fn dim(&self) -> String;
 }
@@ -46,14 +44,6 @@ impl Colorize for str {
         }
     }
 
-    fn info(&self) -> String {
-        if supports_color() {
-            self.fg::<css::LightBlue>().to_string()
-        } else {
-            self.to_string()
-        }
-    }
-
     fn dim(&self) -> String {
         if supports_color() {
             self.dimmed().to_string()
@@ -70,10 +60,6 @@ impl Colorize for String {
 
     fn warning(&self) -> String {
         self.as_str().warning()
-    }
-
-    fn info(&self) -> String {
-        self.as_str().info()
     }
 
     fn dim(&self) -> String {
