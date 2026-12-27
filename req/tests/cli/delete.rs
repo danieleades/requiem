@@ -89,6 +89,8 @@ Would delete:
 
 Would keep, but unlink from deleted parents:
   • SYS-002
+
+Total: 3 to delete, 1 to unlink
 ",
         ),
         (
@@ -100,6 +102,8 @@ Would delete:
 Would keep, but unlink from deleted parents:
   • SYS-001
   • SYS-002
+
+Total: 1 to delete, 2 to unlink
 ",
         ),
     ] {

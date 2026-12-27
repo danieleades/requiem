@@ -83,6 +83,11 @@ impl Command {
                     println!("  • {}", hrid.display(digits));
                 }
             }
+            println!(
+                "\nTotal: {} to delete, {} to unlink",
+                to_delete.len(),
+                to_unlink.len()
+            );
         }
         if self.dry_run {
             return Ok(());
