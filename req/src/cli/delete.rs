@@ -1,6 +1,6 @@
 //! The `req delete` command: delete a requirement.
 
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 use req_core::{Directory, Hrid};
 use tracing::instrument;
@@ -46,18 +46,8 @@ impl Command {
         let hrid = req.hrid.clone();
         let children = directory.children_of(&hrid);
 
-        // Check if requirement has children
         if !children.is_empty() && !self.cascade && !self.orphan {
-            eprintln!(
-                "{}",
-                format!(
-                    "⚠️  Cannot delete {}: requirement has {} children",
-                    hrid.display(digits),
-                    children.len()
-                )
-                .warning()
-            );
-            eprintln!("\nChildren:");
+            eprintln!("{} has children:", hrid.display(digits));
             for child in &children {
                 eprintln!("  • {}", child.display(digits));
             }
@@ -69,53 +59,47 @@ impl Command {
             anyhow::bail!("Cannot delete requirement with children");
         }
 
-        // Determine what will be deleted
         let to_delete = if self.cascade {
-            // Smart cascade: find descendants that would become orphans
             directory.find_orphaned_descendants(&hrid)
         } else {
-            vec![hrid.clone()]
+            vec![hrid]
         };
 
-        // Show preview
-        if !self.yes && !self.dry_run {
-            println!("Will delete {} requirement(s):", to_delete.len());
-            for delete_hrid in &to_delete {
-                println!("  • {}", delete_hrid.display(digits));
-            }
+        if self.dry_run || !self.yes {
+            let to_unlink: BTreeSet<Hrid> = to_delete
+                .iter()
+                .flat_map(|hrid| directory.children_of(hrid))
+                .filter(|child| !to_delete.contains(child))
+                .collect();
 
-            if self.orphan && !children.is_empty() {
-                println!("\nWill unlink from {} children:", children.len());
-                for child in &children {
-                    println!("  • {}", child.display(digits));
+            let verb = if self.dry_run { "Would" } else { "Will" };
+            println!("{verb} delete:");
+            for hrid in &to_delete {
+                println!("  • {}", hrid.display(digits));
+            }
+            if !to_unlink.is_empty() {
+                println!("\n{verb} keep, but unlink from deleted parents:");
+                for hrid in &to_unlink {
+                    println!("  • {}", hrid.display(digits));
                 }
             }
-
-            // Get confirmation
+            println!(
+                "\nTotal: {} to delete, {} to unlink",
+                to_delete.len(),
+                to_unlink.len()
+            );
+        }
+        if self.dry_run {
+            return Ok(());
+        }
+        if !self.yes {
             prompt_to_proceed()?;
         }
 
-        if self.dry_run {
-            println!(
-                "{}",
-                format!("Would delete {} requirement(s)", to_delete.len()).dim()
-            );
-            return Ok(());
+        // Unlinking the children first allows deleting in any order.
+        for hrid in &to_delete {
+            directory.delete_and_orphan(hrid)?;
         }
-
-        // Perform deletion
-        if self.orphan {
-            directory.delete_and_orphan(&hrid)?;
-        } else if self.cascade {
-            // Unlinking the children first allows deleting in any order.
-            // Children that are kept have another parent.
-            for delete_hrid in &to_delete {
-                directory.delete_and_orphan(delete_hrid)?;
-            }
-        } else {
-            directory.delete_requirement(&hrid)?;
-        }
-
         directory.flush()?;
 
         println!(
