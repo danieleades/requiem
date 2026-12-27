@@ -91,6 +91,7 @@ impl Directory {
         let unlinked = deleted
             .iter()
             .flat_map(|uuid| self.tree.children(*uuid))
+            .map(|child| child.uuid)
             .filter(|child| !deleted.contains(child))
             .collect();
 
@@ -116,8 +117,14 @@ impl Directory {
             .collect::<Result<Vec<_>, _>>()?;
 
         for uuid in uuids {
-            for child in self.tree.children(uuid) {
-                self.mark_dirty(child);
+            let children: Vec<_> = self
+                .tree
+                .children(uuid)
+                .iter()
+                .map(|child| child.uuid)
+                .collect();
+            for child in children {
+                self.mark_unsaved(child);
             }
             self.tree.remove_requirement(uuid)?;
             if let Some(path) = self.paths.remove(&uuid) {
@@ -130,7 +137,7 @@ impl Directory {
     fn uuid_to_delete(&self, hrid: &Hrid) -> Result<Uuid, DeleteRequirementError> {
         self.tree
             .find_by_hrid(hrid)
-            .map(|requirement| *requirement.uuid)
+            .map(|requirement| requirement.uuid)
             .ok_or_else(|| DeleteRequirementError::NotFound {
                 hrid: hrid.clone(),
                 digits: self.config.digits(),
@@ -147,14 +154,9 @@ impl Directory {
         // that parent is deleted too.
         while let Some(uuid) = queue.pop_front() {
             for child in self.tree.children(uuid) {
-                let orphaned = self.tree.requirement(child).is_some_and(|child| {
-                    child
-                        .parents
-                        .iter()
-                        .all(|(parent, _)| deleted.contains(parent))
-                });
-                if orphaned && deleted.insert(child) {
-                    queue.push_back(child);
+                let orphaned = child.parents.keys().all(|parent| deleted.contains(parent));
+                if orphaned && deleted.insert(child.uuid) {
+                    queue.push_back(child.uuid);
                 }
             }
         }

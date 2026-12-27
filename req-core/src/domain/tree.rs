@@ -1,8 +1,8 @@
-//! In-memory tree structure for requirements with decomposed storage
+//! In-memory graph of requirement outlines.
 //!
 //! The [`Tree`] knows nothing about the filesystem or the directory structure.
-//! It stores requirements in a decomposed format for better maintainability and
-//! performance.
+//! It holds everything needed to answer questions about the whole set of
+//! requirements, but not their bodies.
 //!
 //! The core storage and accessors live here; related behaviour is split into
 //! focused submodules:
@@ -13,22 +13,16 @@
 //! - `suspect`: fingerprint-based change detection and HRID drift repair
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     num::NonZeroUsize,
 };
 
-use petgraph::graphmap::DiGraphMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use uuid::Uuid;
 
-use crate::{
-    Requirement,
-    domain::{
-        Hrid,
-        hrid::{KindString, NamespaceSegment},
-        requirement::Parent,
-        requirement_data::RequirementData,
-        requirement_view::RequirementView,
-    },
+use crate::domain::{
+    Hrid, Outline,
+    hrid::{KindString, NamespaceSegment},
 };
 
 mod cycle;
@@ -43,60 +37,26 @@ pub use error::{
 pub use link::LinkOutcome;
 pub use suspect::SuspectLink;
 
-/// Data stored on each edge in the dependency graph.
-///
-/// Each edge represents a parent-child relationship, pointing from child to
-/// parent. The edge stores the parent's HRID and the expected fingerprint for
-/// change detection.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct EdgeData {
-    /// The HRID of the parent requirement at the time the link was created.
-    /// This can become stale if the parent's HRID is changed.
-    parent_hrid: Hrid,
-
-    /// The fingerprint of the parent requirement at the time the link was
-    /// created. Used to detect if the parent has been modified since the
-    /// link was established.
-    fingerprint: String,
-}
-
-/// An in-memory representation of the set of requirements with decomposed
-/// storage.
-///
-/// Requirements are stored as separate components:
-/// - Content data: `HashMap<Uuid, RequirementData>`
-/// - HRIDs: `HashMap<Uuid, Hrid>` (separate to allow O(1) lookup)
-/// - HRID lookup: `BTreeMap<Hrid, Uuid>`
-/// - Relationships: `DiGraphMap<Uuid, EdgeData>` (edges are child→parent,
-///   `EdgeData` contains parent info)
-#[derive(Debug)]
+/// An in-memory graph of requirement outlines.
+#[derive(Debug, Default)]
 pub struct Tree {
-    /// Requirements data, keyed by UUID.
-    requirements: HashMap<Uuid, RequirementData>,
-
-    /// HRID for each requirement, keyed by UUID.
-    /// Stored separately from `RequirementData` for efficient updates.
-    hrids: HashMap<Uuid, Hrid>,
-
-    /// Forward lookup map from HRID to UUID.
-    /// `BTreeMap` for Hrid range lookups.
-    hrid_to_uuid: BTreeMap<Hrid, Uuid>,
-
-    /// Dependency graph. Nodes are UUIDs, edges point from child to parent.
-    /// Edge data contains parent HRID and fingerprint for change detection.
-    /// This is the sole source of truth for parent relationships.
-    graph: DiGraphMap<Uuid, EdgeData>,
+    /// Every requirement. The parent links in here are the source of truth.
+    outlines: FxHashMap<Uuid, Outline>,
+    /// Lookup from HRID, ordered so that ranges can be searched.
+    uuids: BTreeMap<Hrid, Uuid>,
+    /// The reverse of the parent links. Includes parents that are missing.
+    children: FxHashMap<Uuid, Vec<Uuid>>,
 }
 
-impl Default for Tree {
-    fn default() -> Self {
-        Self {
-            requirements: HashMap::new(),
-            hrids: HashMap::new(),
-            hrid_to_uuid: BTreeMap::new(),
-            graph: DiGraphMap::new(),
-        }
-    }
+/// A link to a parent, with the parent's current HRID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ParentLink<'a> {
+    /// The parent's current HRID, or the stored one if the parent is missing.
+    pub hrid: &'a Hrid,
+    /// The parent's UUID.
+    pub uuid: Uuid,
+    /// The parent's fingerprint when the link was last reviewed.
+    pub fingerprint: &'a str,
 }
 
 impl Tree {
@@ -105,115 +65,82 @@ impl Tree {
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            requirements: HashMap::with_capacity(capacity),
-            hrids: HashMap::with_capacity(capacity),
-            hrid_to_uuid: BTreeMap::new(),
-            graph: DiGraphMap::with_capacity(capacity, capacity * 2),
+            outlines: FxHashMap::with_capacity_and_hasher(capacity, FxBuildHasher),
+            uuids: BTreeMap::new(),
+            children: FxHashMap::default(),
         }
     }
 
-    /// Inserts a requirement into the tree.
+    /// Inserts a requirement into the tree. Its parents don't have to exist.
     ///
     /// # Errors
     ///
     /// Returns an error if a requirement with the same UUID or HRID already
     /// exists.
-    pub fn insert(&mut self, requirement: Requirement) -> Result<(), TreeInsertError> {
-        let uuid = requirement.metadata.uuid;
-
-        // Check for duplicate UUID
-        if self.requirements.contains_key(&uuid) {
+    pub fn insert(&mut self, outline: Outline) -> Result<(), TreeInsertError> {
+        let uuid = outline.uuid;
+        if self.outlines.contains_key(&uuid) {
             return Err(TreeInsertError::DuplicateUuid { uuid });
         }
-
-        let hrid = requirement.metadata.hrid.clone();
-
-        // Check for duplicate HRID
-        if let Some(&existing_uuid) = self.hrid_to_uuid.get(&hrid) {
-            return Err(TreeInsertError::DuplicateHrid {
-                hrid,
-                new_uuid: uuid,
-                existing_uuid,
-            });
+        match self.uuids.entry(outline.hrid.clone()) {
+            Entry::Occupied(existing) => {
+                return Err(TreeInsertError::DuplicateHrid {
+                    hrid: outline.hrid,
+                    new_uuid: uuid,
+                    existing_uuid: *existing.get(),
+                });
+            }
+            Entry::Vacant(entry) => entry.insert(uuid),
+        };
+        for parent in outline.parents.keys() {
+            self.children.entry(*parent).or_default().push(uuid);
         }
-
-        // Add node to graph (if it doesn't already exist from being referenced
-        // as a parent)
-        self.graph.add_node(uuid);
-
-        // Add edges for parent relationships
-        // Note: add_edge() will automatically create parent nodes if they don't
-        // exist yet
-        for (parent_uuid, parent_info) in &requirement.metadata.parents {
-            let edge_data = EdgeData {
-                parent_hrid: parent_info.hrid.clone(),
-                fingerprint: parent_info.fingerprint.clone(),
-            };
-            self.graph.add_edge(uuid, *parent_uuid, edge_data);
-        }
-
-        // Store HRID
-        self.hrids.insert(uuid, hrid.clone());
-        self.hrid_to_uuid.insert(hrid, uuid);
-
-        // Store decomposed data
-        let data = RequirementData::from(requirement);
-        self.requirements.insert(uuid, data);
-
+        self.outlines.insert(uuid, outline);
         Ok(())
     }
 
+    /// Retrieves a requirement by UUID.
+    #[must_use]
+    pub fn get(&self, uuid: Uuid) -> Option<&Outline> {
+        self.outlines.get(&uuid)
+    }
+
+    /// Finds a requirement by its human-readable identifier.
+    #[must_use]
+    pub fn find_by_hrid(&self, hrid: &Hrid) -> Option<&Outline> {
+        self.get(*self.uuids.get(hrid)?)
+    }
+
     /// Retrieves just the HRID for a requirement by UUID.
-    ///
-    /// This is more efficient than `requirement()` when only the HRID is
-    /// needed.
     #[must_use]
     pub fn hrid(&self, uuid: Uuid) -> Option<&Hrid> {
-        self.hrids.get(&uuid)
+        self.get(uuid).map(|outline| &outline.hrid)
     }
 
-    /// Updates the content of the requirement with the given UUID.
-    ///
-    /// Fields passed as `None` are left unchanged. Returns `None` when no
-    /// requirement with this UUID exists, otherwise whether any field actually
-    /// changed.
-    pub fn update_requirement_content(
-        &mut self,
-        uuid: Uuid,
-        title: Option<String>,
-        body: Option<String>,
-        tags: Option<BTreeSet<String>>,
-    ) -> Option<bool> {
-        let content = &mut self.requirements.get_mut(&uuid)?.content;
-
-        // `|` rather than `||`, so that every field is updated.
-        Some(
-            replace_if_changed(&mut content.title, title)
-                | replace_if_changed(&mut content.body, body)
-                | replace_if_changed(&mut content.tags, tags),
-        )
+    /// Returns every requirement, sorted by HRID.
+    pub fn iter(&self) -> impl Iterator<Item = &Outline> + '_ {
+        self.uuids.values().map(|uuid| &self.outlines[uuid])
     }
 
-    /// Retrieves a requirement by UUID as a borrowed view.
-    #[must_use]
-    pub fn requirement(&self, uuid: Uuid) -> Option<RequirementView<'_>> {
-        let (uuid, data) = self.requirements.get_key_value(&uuid)?;
+    /// Returns the HRID of every requirement, sorted.
+    pub fn hrids(&self) -> impl Iterator<Item = &Hrid> + '_ {
+        self.uuids.keys()
+    }
 
-        Some(RequirementView {
-            uuid,
-            hrid: self.hrids.get(uuid)?,
-            created: &data.created,
-            content: &data.content,
-            parents: self.parent_links(*uuid),
-            children: self.child_uuids(*uuid),
-            extra_fields: &data.extra_fields,
-        })
+    /// Replaces the title, tags and fingerprint of the requirement with the
+    /// same UUID, if there is one.
+    pub(crate) fn update_content(&mut self, updated: &Outline) {
+        if let Some(outline) = self.outlines.get_mut(&updated.uuid) {
+            outline.title.clone_from(&updated.title);
+            outline.tags.clone_from(&updated.tags);
+            outline.fingerprint.clone_from(&updated.fingerprint);
+        }
     }
 
     /// Returns the next available index for a requirement of the given
     /// namespace and kind.
     ///
-    /// This method uses a range query on the `hrid_to_uuid` `BTreeMap` to find
+    /// This method uses a range query on the `uuids` `BTreeMap` to find
     /// the maximum ID for the given namespace and kind combination. Time
     /// complexity is O(log n) where n is the total number of requirements.
     ///
@@ -238,61 +165,12 @@ impl Tree {
 
         // Use range query to find all HRIDs of this namespace+kind, then get
         // the last one
-        self.hrid_to_uuid
+        self.uuids
             .range(start..=end)
             .next_back()
             .map_or(NonZeroUsize::MIN, |(hrid, _)| {
                 hrid.id().checked_add(1).expect("requirement ID overflow!")
             })
-    }
-
-    /// Returns the UUID and HRID of every requirement.
-    pub fn hrids(&self) -> impl Iterator<Item = (Uuid, &Hrid)> + '_ {
-        self.hrids.iter().map(|(uuid, hrid)| (*uuid, hrid))
-    }
-
-    /// Returns an iterator over all requirements in the tree as borrowed views.
-    pub fn iter(&self) -> impl Iterator<Item = RequirementView<'_>> + '_ {
-        self.requirements
-            .keys()
-            .filter_map(|uuid| self.requirement(*uuid))
-    }
-
-    /// A parent's current HRID, or the one stored in the link if the parent is
-    /// missing.
-    fn current_parent_hrid<'a>(&'a self, parent: Uuid, link: &'a EdgeData) -> &'a Hrid {
-        self.hrids.get(&parent).unwrap_or(&link.parent_hrid)
-    }
-
-    /// Collect the parent links of a node from its outgoing graph edges.
-    fn parent_links(&self, uuid: Uuid) -> Vec<(Uuid, Parent)> {
-        self.graph
-            .edges(uuid)
-            .map(|(_, parent_uuid, edge_data)| {
-                (
-                    parent_uuid,
-                    Parent {
-                        hrid: self.current_parent_hrid(parent_uuid, edge_data).clone(),
-                        fingerprint: edge_data.fingerprint.clone(),
-                    },
-                )
-            })
-            .collect()
-    }
-
-    /// Collect the children of a node from its incoming graph edges.
-    fn child_uuids(&self, uuid: Uuid) -> Vec<Uuid> {
-        self.graph
-            .edges_directed(uuid, petgraph::Direction::Incoming)
-            .map(|(child_uuid, _, _)| child_uuid)
-            .collect()
-    }
-
-    /// Finds a requirement by its human-readable identifier.
-    #[must_use]
-    pub fn find_by_hrid(&self, hrid: &Hrid) -> Option<RequirementView<'_>> {
-        let uuid = self.hrid_to_uuid.get(hrid)?;
-        self.requirement(*uuid)
     }
 
     /// Remove a requirement from the tree.
@@ -306,124 +184,96 @@ impl Tree {
     ///
     /// Returns an error if the requirement doesn't exist.
     pub fn remove_requirement(&mut self, uuid: Uuid) -> Result<(), RemoveRequirementError> {
-        // Check if requirement exists
-        if !self.requirements.contains_key(&uuid) {
-            return Err(RemoveRequirementError::NotFound(uuid));
+        let outline = self
+            .outlines
+            .remove(&uuid)
+            .ok_or(RemoveRequirementError::NotFound(uuid))?;
+        self.uuids.remove(&outline.hrid);
+
+        for parent in outline.parents.keys() {
+            self.forget_child(*parent, uuid);
         }
-
-        // Get HRID before removing
-        let Some(hrid) = self.hrids.get(&uuid).cloned() else {
-            return Err(RemoveRequirementError::MissingHrid(uuid));
-        };
-
-        // Remove all edges connected to this node
-        self.graph.remove_node(uuid);
-
-        // Remove from requirements map
-        self.requirements.remove(&uuid);
-
-        // Remove from HRID map
-        self.hrid_to_uuid.remove(&hrid);
-        self.hrids.remove(&uuid);
-
+        for child in self.children.remove(&uuid).unwrap_or_default() {
+            if let Some(child) = self.outlines.get_mut(&child) {
+                child.parents.remove(&uuid);
+            }
+        }
         Ok(())
     }
 
-    /// Get all children of a requirement.
-    #[must_use]
-    pub fn children(&self, uuid: Uuid) -> Vec<Uuid> {
-        if !self.graph.contains_node(uuid) {
-            return Vec::new();
+    fn forget_child(&mut self, parent: Uuid, child: Uuid) {
+        if let Some(children) = self.children.get_mut(&parent) {
+            children.retain(|uuid| *uuid != child);
         }
-
-        // Incoming edges are from children
-        self.graph
-            .neighbors_directed(uuid, petgraph::Direction::Incoming)
-            .collect()
     }
 
-    /// Get all parents of a requirement with their fingerprints.
+    /// Get all children of a requirement, sorted by HRID.
     #[must_use]
-    pub fn parents(&self, uuid: Uuid) -> Vec<(Uuid, String)> {
-        if !self.graph.contains_node(uuid) {
-            return Vec::new();
-        }
-
-        // Outgoing edges are to parents
-        self.graph
-            .edges(uuid)
-            .map(|(_, parent_uuid, edge_data)| (parent_uuid, edge_data.fingerprint.clone()))
-            .collect()
-    }
-
-    /// Return all ancestors (transitive parents) of a requirement as UUIDs.
-    ///
-    /// The result is deduplicated; order is deterministic.
-    #[must_use]
-    pub fn ancestors_of(&self, uuid: Uuid) -> Vec<Uuid> {
-        if !self.graph.contains_node(uuid) {
-            return Vec::new();
-        }
-
-        let mut visited: BTreeSet<Uuid> = BTreeSet::new();
-        let mut queue: VecDeque<Uuid> = self
-            .graph
-            .edges(uuid)
-            .map(|(_, parent_uuid, _)| parent_uuid)
+    pub fn children(&self, uuid: Uuid) -> Vec<&Outline> {
+        let mut children: Vec<_> = self
+            .child_uuids(uuid)
+            .filter_map(|uuid| self.get(uuid))
             .collect();
-
-        while let Some(next) = queue.pop_front() {
-            if !visited.insert(next) {
-                continue;
-            }
-
-            for (_, parent_uuid, _) in self.graph.edges(next) {
-                queue.push_back(parent_uuid);
-            }
-        }
-
-        visited.into_iter().collect()
+        children.sort_unstable_by_key(|child| &child.hrid);
+        children
     }
 
-    /// Return all descendants (transitive children) of a requirement as UUIDs.
-    ///
-    /// The result is deduplicated; order is deterministic.
+    /// Get all parent links of a requirement, sorted by HRID.
     #[must_use]
-    pub fn descendants_of(&self, uuid: Uuid) -> Vec<Uuid> {
-        if !self.graph.contains_node(uuid) {
-            return Vec::new();
-        }
-
-        let mut visited: BTreeSet<Uuid> = BTreeSet::new();
-        let mut queue: VecDeque<Uuid> = self
-            .graph
-            .neighbors_directed(uuid, petgraph::Direction::Incoming)
+    pub fn parents(&self, uuid: Uuid) -> Vec<ParentLink<'_>> {
+        let mut parents: Vec<_> = self
+            .get(uuid)
+            .into_iter()
+            .flat_map(|outline| &outline.parents)
+            .map(|(&uuid, stored)| ParentLink {
+                hrid: self.hrid(uuid).unwrap_or(&stored.hrid),
+                uuid,
+                fingerprint: &stored.fingerprint,
+            })
             .collect();
-
-        while let Some(next) = queue.pop_front() {
-            if !visited.insert(next) {
-                continue;
-            }
-
-            for child_uuid in self
-                .graph
-                .neighbors_directed(next, petgraph::Direction::Incoming)
-            {
-                queue.push_back(child_uuid);
-            }
-        }
-
-        visited.into_iter().collect()
+        parents.sort_unstable();
+        parents
     }
-}
 
-/// Replace `current` with `new`, if given. Returns whether the value changed.
-fn replace_if_changed<T: PartialEq>(current: &mut T, new: Option<T>) -> bool {
-    match new {
-        Some(new) if *current != new => {
-            *current = new;
-            true
+    fn child_uuids(&self, uuid: Uuid) -> impl Iterator<Item = Uuid> + '_ {
+        self.children.get(&uuid).into_iter().flatten().copied()
+    }
+
+    fn parent_uuids(&self, uuid: Uuid) -> impl Iterator<Item = Uuid> + '_ {
+        self.get(uuid)
+            .into_iter()
+            .flat_map(|outline| outline.parents.keys().copied())
+    }
+
+    /// Return all ancestors (transitive parents) of a requirement, sorted by
+    /// HRID. Parents that are missing are left out.
+    #[must_use]
+    pub fn ancestors_of(&self, uuid: Uuid) -> Vec<&Outline> {
+        self.reachable(uuid, |uuid| self.parent_uuids(uuid).collect())
+    }
+
+    /// Return all descendants (transitive children) of a requirement, sorted by
+    /// HRID.
+    #[must_use]
+    pub fn descendants_of(&self, uuid: Uuid) -> Vec<&Outline> {
+        self.reachable(uuid, |uuid| self.child_uuids(uuid).collect())
+    }
+
+    /// Everything that can be reached by following `next` from a requirement.
+    /// This only includes the requirement itself if it is in a cycle.
+    fn reachable(&self, uuid: Uuid, next: impl Fn(Uuid) -> Vec<Uuid>) -> Vec<&Outline> {
+        let mut visited = BTreeSet::new();
+        let mut pending = next(uuid);
+        while let Some(uuid) = pending.pop() {
+            if visited.insert(uuid) {
+                pending.extend(next(uuid));
+            }
         }
-        _ => false,
+        let mut outlines: Vec<_> = visited
+            .into_iter()
+            .filter_map(|uuid| self.get(uuid))
+            .collect();
+        outlines.sort_unstable_by_key(|outline| &outline.hrid);
+        outlines
     }
 }

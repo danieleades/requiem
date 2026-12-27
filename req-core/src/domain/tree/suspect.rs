@@ -1,6 +1,6 @@
 //! Fingerprint-based change detection and HRID drift repair.
 //!
-//! A link is *suspect* when the fingerprint recorded on the edge no longer
+//! A link is *suspect* when the fingerprint stored in the child no longer
 //! matches the parent's current fingerprint, meaning the parent has changed
 //! since the link was created or last reviewed.
 
@@ -8,7 +8,7 @@ use tracing::instrument;
 use uuid::Uuid;
 
 use super::{AcceptLinkError, Tree};
-use crate::domain::Hrid;
+use crate::domain::{Hrid, Outline};
 
 /// A suspect link in the requirement graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,31 +32,16 @@ pub struct SuspectLink {
 }
 
 impl Tree {
-    /// Check which requirements have stale parent HRIDs without modifying them.
-    ///
-    /// Returns an iterator of child UUIDs that have at least one parent link
-    /// with an outdated HRID.
+    /// Returns the requirements that have at least one parent link with an
+    /// outdated HRID, sorted by HRID.
     #[instrument(skip(self))]
-    pub fn check_hrid_drift(&self) -> impl Iterator<Item = Uuid> + '_ {
-        use std::collections::HashSet;
-
-        let mut drifted_uuids = HashSet::new();
-
-        for child_uuid in self.graph.nodes() {
-            for (_, parent_uuid, edge_data) in self.graph.edges(child_uuid) {
-                // Get the current HRID of the parent
-                let Some(current_parent_hrid) = self.hrids.get(&parent_uuid) else {
-                    continue;
-                };
-
-                // Check if the stored HRID is outdated
-                if &edge_data.parent_hrid != current_parent_hrid {
-                    drifted_uuids.insert(child_uuid);
-                }
-            }
-        }
-
-        drifted_uuids.into_iter()
+    pub fn check_hrid_drift(&self) -> impl Iterator<Item = &Outline> + '_ {
+        self.iter().filter(|outline| {
+            outline.parents.iter().any(|(uuid, stored)| {
+                self.hrid(*uuid)
+                    .is_some_and(|current| *current != stored.hrid)
+            })
+        })
     }
 
     /// Update parent HRIDs in all requirements.
@@ -65,99 +50,68 @@ impl Tree {
     /// requirements can become stale. This method updates all outdated parent
     /// HRIDs to match their current values.
     ///
-    /// Returns an iterator of child UUIDs that were updated.
-    ///
-    /// Edges whose parent is missing from the tree (e.g. failed to load) are
-    /// skipped with a warning.
+    /// Returns the UUIDs of the children that were updated. Links to missing
+    /// parents are skipped with a warning.
     #[instrument(skip(self))]
-    pub fn update_hrids(&mut self) -> impl Iterator<Item = Uuid> + '_ {
-        use std::collections::HashSet;
+    pub fn update_hrids(&mut self) -> Vec<Uuid> {
+        for outline in self.iter() {
+            for uuid in outline
+                .parents
+                .keys()
+                .filter(|uuid| self.get(**uuid).is_none())
+            {
+                let child = outline.uuid;
+                tracing::warn!("Skipping link with missing parent: child={child}, parent={uuid}");
+            }
+        }
+        let outdated: Vec<_> = self
+            .check_hrid_drift()
+            .map(|outline| outline.uuid)
+            .collect();
+        for uuid in &outdated {
+            self.refresh_parent_hrids(*uuid);
+        }
+        outdated
+    }
 
-        let mut updated_uuids = HashSet::new();
-
-        // Collect all edges that need updating (store edge identifiers, not
-        // cloned HRIDs)
-        let mut edges_to_update = Vec::new();
-
-        for child_uuid in self.graph.nodes() {
-            for (_, parent_uuid, edge_data) in self.graph.edges(child_uuid) {
-                // Get the current HRID of the parent
-                // Skip edges with missing parents (e.g., failed to load)
-                let Some(current_parent_hrid) = self.hrids.get(&parent_uuid) else {
-                    tracing::warn!(
-                        "Skipping edge with missing parent: child={child_uuid}, \
-                         parent={parent_uuid}"
-                    );
-                    continue;
-                };
-
-                // Check if the stored HRID is outdated
-                if &edge_data.parent_hrid != current_parent_hrid {
-                    edges_to_update.push((child_uuid, parent_uuid));
-                    updated_uuids.insert(child_uuid);
+    /// Update the parent HRIDs stored in one requirement. Those of missing
+    /// parents are left as they are.
+    pub(crate) fn refresh_parent_hrids(&mut self, uuid: Uuid) {
+        let current: Vec<_> = self
+            .parents(uuid)
+            .into_iter()
+            .map(|parent| (parent.uuid, parent.hrid.clone()))
+            .collect();
+        if let Some(outline) = self.outlines.get_mut(&uuid) {
+            for (uuid, hrid) in current {
+                if let Some(parent) = outline.parents.get_mut(&uuid) {
+                    parent.hrid = hrid;
                 }
             }
         }
-
-        // Apply the updates to EdgeData only
-        for (child_uuid, parent_uuid) in edges_to_update {
-            // Look up the HRID again (HashMap lookup is O(1) and cheaper than
-            // cloning earlier). Should always succeed since we already checked
-            // above.
-            let Some(current_parent_hrid) = self.hrids.get(&parent_uuid) else {
-                // Parent disappeared between collection and update - skip
-                tracing::warn!(
-                    "Parent {parent_uuid} disappeared during HRID update for child {child_uuid}"
-                );
-                continue;
-            };
-            if let Some(edge_data) = self.graph.edge_weight_mut(child_uuid, parent_uuid) {
-                // Update EdgeData (the sole source of truth)
-                edge_data.parent_hrid = current_parent_hrid.clone();
-            }
-        }
-
-        updated_uuids.into_iter()
     }
 
     /// Find all suspect links in the requirement graph.
     ///
-    /// A link is suspect when the fingerprint stored in the edge data
-    /// does not match the current fingerprint of the parent requirement.
-    ///
-    /// Graph nodes without a corresponding HRID (e.g. failed to load) are
-    /// skipped. The links are sorted by child, then parent.
+    /// A link is suspect when the fingerprint stored in the child does not
+    /// match the current fingerprint of the parent. The links are sorted by
+    /// child, then parent.
     #[must_use]
     pub fn suspect_links(&self) -> Vec<SuspectLink> {
         let mut suspect = Vec::new();
-
-        for parent_uuid in self.graph.nodes() {
-            let mut links = self
-                .graph
-                .edges_directed(parent_uuid, petgraph::Direction::Incoming)
-                .peekable();
-            if links.peek().is_none() {
-                continue;
-            }
-
-            // Empty if the parent is missing, which makes every link suspect
-            let current_fingerprint = self
-                .requirements
-                .get(&parent_uuid)
-                .map_or_else(String::new, |data| data.content.fingerprint());
-
-            for (child_uuid, _, edge_data) in links {
-                let Some(child_hrid) = self.hrids.get(&child_uuid) else {
-                    continue;
-                };
-                if edge_data.fingerprint != current_fingerprint {
+        for child in self.outlines.values() {
+            for (parent_uuid, stored) in &child.parents {
+                let parent = self.get(*parent_uuid);
+                // Empty if the parent is missing, which makes the link suspect
+                let current_fingerprint = parent.map_or("", |parent| &parent.fingerprint);
+                if stored.fingerprint != current_fingerprint {
                     suspect.push(SuspectLink {
-                        child_uuid,
-                        child_hrid: child_hrid.clone(),
-                        parent_uuid,
-                        parent_hrid: self.current_parent_hrid(parent_uuid, edge_data).clone(),
-                        stored_fingerprint: edge_data.fingerprint.clone(),
-                        current_fingerprint: current_fingerprint.clone(),
+                        child_uuid: child.uuid,
+                        child_hrid: child.hrid.clone(),
+                        parent_uuid: *parent_uuid,
+                        parent_hrid: parent.map_or(&stored.hrid, |parent| &parent.hrid).clone(),
+                        stored_fingerprint: stored.fingerprint.clone(),
+                        current_fingerprint: current_fingerprint.to_string(),
                     });
                 }
             }
@@ -182,35 +136,24 @@ impl Tree {
         child_uuid: Uuid,
         parent_uuid: Uuid,
     ) -> Result<bool, AcceptLinkError> {
-        // Check if child exists in graph
-        if !self.graph.contains_node(child_uuid) {
-            return Err(AcceptLinkError::ChildNotFound(child_uuid));
-        }
-
-        // Compute the parent's current fingerprint directly from its stored
-        // data; building a full RequirementView here would clone every parent
-        // and child link just to hash the content.
-        let current_fingerprint = self
-            .requirements
-            .get(&parent_uuid)
-            .map(|data| data.content.fingerprint())
-            .ok_or(AcceptLinkError::ParentNotFound(parent_uuid))?;
-
-        // Find and update the edge
-        if let Some(edge_data) = self.graph.edge_weight_mut(child_uuid, parent_uuid) {
-            if edge_data.fingerprint == current_fingerprint {
-                return Ok(false); // Already up to date
-            }
-
-            // Update EdgeData (the sole source of truth)
-            edge_data.fingerprint.clone_from(&current_fingerprint);
-
-            Ok(true)
-        } else {
-            Err(AcceptLinkError::LinkNotFound {
+        let current = self
+            .get(parent_uuid)
+            .map(|parent| parent.fingerprint.clone());
+        let child = self
+            .outlines
+            .get_mut(&child_uuid)
+            .ok_or(AcceptLinkError::ChildNotFound(child_uuid))?;
+        let current = current.ok_or(AcceptLinkError::ParentNotFound(parent_uuid))?;
+        let link = child
+            .parents
+            .get_mut(&parent_uuid)
+            .ok_or(AcceptLinkError::LinkNotFound {
                 child: child_uuid,
                 parent: parent_uuid,
-            })
-        }
+            })?;
+
+        let outdated = link.fingerprint != current;
+        link.fingerprint = current;
+        Ok(outdated)
     }
 }

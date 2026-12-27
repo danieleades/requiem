@@ -80,12 +80,12 @@ impl Command {
 
 #[cfg(test)]
 mod tests {
-    use req_core::{Directory, RequirementView};
+    use req_core::{Directory, Outline};
     use tempfile::tempdir;
 
     use super::Command;
 
-    fn find_with_kind<'a>(directory: &'a Directory, kind: &'a str) -> RequirementView<'a> {
+    fn find_with_kind<'a>(directory: &'a Directory, kind: &str) -> &'a Outline {
         directory
             .requirements()
             .find(|req| req.hrid.kind() == kind)
@@ -114,16 +114,15 @@ mod tests {
         let requirements: Vec<_> = directory
             .requirements()
             .filter(|r| r.hrid.kind() == "USR" && r.hrid.namespace() == ["SYSTEM", "AUTH"])
-            .map(req_core::RequirementView::into_requirement)
             .collect();
 
         assert_eq!(requirements.len(), 1);
         let req = &requirements[0];
 
         // Verify namespace and kind
-        assert_eq!(req.hrid().namespace(), &["SYSTEM", "AUTH"]);
-        assert_eq!(req.hrid().kind(), "USR");
-        assert_eq!(req.title(), "Namespaced Requirement");
+        assert_eq!(req.hrid.namespace(), &["SYSTEM", "AUTH"]);
+        assert_eq!(req.hrid.kind(), "USR");
+        assert_eq!(req.title, "Namespaced Requirement");
     }
 
     #[test]
@@ -147,7 +146,7 @@ mod tests {
 
         let directory = Directory::new(root).expect("failed to load directory");
         let child = find_with_kind(&directory, "USR");
-        assert_eq!(child.content.body, "## Template body");
+        assert_eq!(directory.read(child).unwrap().body(), "## Template body");
     }
 
     #[test]
@@ -180,10 +179,10 @@ mod tests {
         assert!(
             child
                 .parents
-                .iter()
-                .any(|(_uuid, info)| info.hrid == *parent.hrid())
+                .values()
+                .any(|info| info.hrid == *parent.hrid())
         );
-        assert_eq!(child.content.title, "Child");
-        assert_eq!(child.content.body, "body text");
+        assert_eq!(child.title, "Child");
+        assert_eq!(directory.read(child).unwrap().body(), "body text");
     }
 }

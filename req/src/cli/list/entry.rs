@@ -3,7 +3,7 @@
 use std::{collections::HashMap, ops::Index, path::PathBuf};
 
 use jiff::Timestamp;
-use req_core::{Directory, Hrid, RequirementView};
+use req_core::{Directory, Hrid, Outline};
 use uuid::Uuid;
 
 use super::row::Direction;
@@ -16,6 +16,7 @@ pub(super) struct Entry {
     pub(super) title: String,
     pub(super) tags: Vec<String>,
     pub(super) created: Timestamp,
+    /// Empty unless it was asked for.
     pub(super) content: String,
     pub(super) parents: Vec<LinkRef>,
     pub(super) children: Vec<LinkRef>,
@@ -42,20 +43,29 @@ pub(super) struct Entries {
 }
 
 impl Entries {
-    pub(super) fn collect(directory: &Directory) -> Self {
+    /// Reading the content of every requirement is slow, so it is optional.
+    pub(super) fn collect(directory: &Directory, with_content: bool) -> anyhow::Result<Self> {
         let digits = directory.config().digits();
-        Self::new(
-            directory
-                .requirements()
-                .map(|requirement| entry_from_requirement(directory, &requirement, digits))
-                .collect(),
-        )
+        let mut list: Vec<_> = directory
+            .requirements()
+            .map(|requirement| entry_from_requirement(directory, requirement))
+            .collect();
+        if with_content {
+            for (entry, requirement) in list.iter_mut().zip(directory.read_all()?) {
+                entry.content = format!(
+                    "# {} {}\n\n{}",
+                    entry.hrid.display(digits),
+                    entry.title,
+                    requirement.body()
+                );
+            }
+        }
+        Ok(Self::new(list))
     }
 
     /// Index a list of entries and fill in their children from the parent
     /// links.
     pub(super) fn new(mut list: Vec<Entry>) -> Self {
-        // Requirements and their links are loaded in no particular order.
         list.sort_by(|a, b| a.hrid.cmp(&b.hrid));
         for entry in &mut list {
             entry.parents.sort_by(|a, b| a.hrid.cmp(&b.hrid));
@@ -117,35 +127,26 @@ impl Index<usize> for Entries {
     }
 }
 
-fn entry_from_requirement(
-    directory: &Directory,
-    requirement: &RequirementView,
-    digits: usize,
-) -> Entry {
-    let parents = requirement
-        .parents
-        .iter()
-        .map(|(uuid, parent)| LinkRef::new(*uuid, parent.hrid.clone()))
+fn entry_from_requirement(directory: &Directory, requirement: &Outline) -> Entry {
+    let parents = directory
+        .parents(requirement.uuid)
+        .into_iter()
+        .map(|link| LinkRef::new(link.uuid, link.hrid.clone()))
         .collect::<Vec<_>>();
 
-    let tags = requirement.content.tags.iter().cloned().collect::<Vec<_>>();
-    let path = directory.path_for(requirement.hrid).map_or_else(
-        || directory.canonical_path_for(requirement.hrid),
+    let tags = requirement.tags.iter().cloned().collect::<Vec<_>>();
+    let path = directory.path_for(&requirement.hrid).map_or_else(
+        || directory.canonical_path_for(&requirement.hrid),
         std::path::Path::to_path_buf,
     );
 
     Entry {
-        uuid: *requirement.uuid,
+        uuid: requirement.uuid,
         hrid: requirement.hrid.clone(),
-        title: requirement.content.title.clone(),
+        title: requirement.title.clone(),
         tags,
-        created: *requirement.created,
-        content: format!(
-            "# {} {}\n\n{}",
-            requirement.hrid.display(digits),
-            requirement.content.title,
-            requirement.content.body
-        ),
+        created: requirement.created,
+        content: String::new(),
         parents,
         children: Vec::new(),
         path,

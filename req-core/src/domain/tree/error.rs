@@ -170,8 +170,4 @@ pub enum RemoveRequirementError {
     /// The requirement was not found in the tree.
     #[error("Requirement with UUID {0} not found")]
     NotFound(Uuid),
-
-    /// The requirement exists, but the tree has no HRID recorded for it.
-    #[error("Requirement UUID {0} has no HRID mapping")]
-    MissingHrid(Uuid),
 }

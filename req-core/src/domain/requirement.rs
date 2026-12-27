@@ -1,14 +1,13 @@
-//! The [`Requirement`] domain model: content, metadata, parent links, and
-//! content fingerprinting.
+//! The [`Requirement`] domain model, and content fingerprinting.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use borsh::BorshSerialize;
 use jiff::Timestamp;
 use uuid::Uuid;
 use xxhash_rust::xxh3::xxh3_128;
 
-use crate::domain::Hrid;
+use crate::domain::{Hrid, Outline};
 
 /// A requirement is a document used to describe a system.
 ///
@@ -17,93 +16,11 @@ use crate::domain::Hrid;
 /// satisfies, fulfils, verifies (etc.) another requirement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Requirement {
-    /// The requirement's content (markdown text and tags).
-    pub content: Content,
-    /// The requirement's metadata (UUID, HRID, creation time, parents).
-    pub metadata: Metadata,
-}
-
-/// The semantically important content of the requirement.
-///
-/// This contributes to the 'fingerprint' of the requirement
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Content {
-    /// Title of the requirement (without HRID or markdown heading markers).
-    pub title: String,
-    /// Body content of the requirement (markdown text after the heading).
-    pub body: String,
-    /// Set of tags associated with the requirement.
-    pub tags: BTreeSet<String>,
-}
-
-impl Content {
-    /// Calculate the fingerprint of this content.
-    ///
-    /// The fingerprint is an xxHash3 128-bit hash of the Borsh-serialized body
-    /// and tags. The title and HRID are excluded so that renaming
-    /// requirements or updating titles doesn't invalidate child requirement
-    /// links.
-    ///
-    /// # Panics
-    ///
-    /// Panics if borsh serialization fails (which should never happen for this
-    /// data structure).
-    #[must_use]
-    pub fn fingerprint(&self) -> String {
-        #[derive(BorshSerialize)]
-        struct FingerprintData<'a> {
-            body: &'a str,
-            tags: &'a BTreeSet<String>,
-        }
-
-        let data = FingerprintData {
-            body: &self.body,
-            tags: &self.tags,
-        };
-
-        // encode using [borsh](https://borsh.io/)
-        let encoded = borsh::to_vec(&data).expect("this should never fail");
-
-        // Generate an xxHash3 128-bit fingerprint. This is deterministic and
-        // intentionally non-cryptographic: fingerprints are used for change
-        // detection, not adversarial integrity checks.
-        let hash = xxh3_128(&encoded);
-
-        // Encode the full 128-bit value as a fixed-width (32-character)
-        // lowercase hex string.
-        format!("{hash:032x}")
-    }
-}
-
-/// Requirement metadata.
-///
-/// Does not contribute to the requirement fingerprint.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Metadata {
-    /// Globally unique, perpetually stable identifier
-    pub uuid: Uuid,
-
-    /// Globally unique, human readable identifier.
-    ///
-    /// This should in general change, however it is possible to
-    /// change it if needed.
-    pub hrid: Hrid,
-    /// Timestamp recording when the requirement was created.
-    pub created: Timestamp,
-    /// Parent requirements keyed by UUID.
-    pub parents: HashMap<Uuid, Parent>,
+    /// The fingerprint always matches the body and tags.
+    outline: Outline,
+    body: String,
     /// YAML text of the frontmatter fields that Requiem doesn't recognise.
-    pub(crate) extra_fields: String,
-}
-
-/// Parent requirement metadata stored alongside a requirement.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Parent {
-    /// Human-readable identifier of the parent requirement. `Tree` returns the
-    /// current one, unless the parent is missing.
-    pub hrid: Hrid,
-    /// Fingerprint snapshot of the parent requirement.
-    pub fingerprint: String,
+    extra_fields: String,
 }
 
 impl Requirement {
@@ -113,31 +30,63 @@ impl Requirement {
     /// A new UUID is automatically generated.
     #[must_use]
     pub fn new(hrid: Hrid, title: String, body: String) -> Self {
-        Self::new_with_uuid(hrid, title, body, Uuid::new_v4())
+        let outline = Outline {
+            uuid: Uuid::new_v4(),
+            hrid,
+            title,
+            tags: BTreeSet::new(),
+            created: Timestamp::now(),
+            fingerprint: String::new(),
+            parents: BTreeMap::new(),
+        };
+        Self::from_parts(outline, body, String::new())
     }
 
-    pub(crate) fn new_with_uuid(hrid: Hrid, title: String, body: String, uuid: Uuid) -> Self {
-        let content = Content {
-            title,
+    /// Combine an outline with the rest of the requirement. The outline's
+    /// fingerprint is replaced.
+    pub(crate) fn from_parts(mut outline: Outline, body: String, extra_fields: String) -> Self {
+        outline.fingerprint = fingerprint(&body, &outline.tags);
+        Self {
+            outline,
             body,
-            tags: BTreeSet::default(),
-        };
+            extra_fields,
+        }
+    }
 
-        let metadata = Metadata {
-            uuid,
-            hrid,
-            created: Timestamp::now(),
-            parents: HashMap::new(),
-            extra_fields: String::new(),
-        };
+    /// Split into the outline, the body and the unrecognised fields.
+    pub(crate) fn into_parts(self) -> (Outline, String, String) {
+        (self.outline, self.body, self.extra_fields)
+    }
 
-        Self { content, metadata }
+    /// Replace the title, body or tags. Those that are `None` stay the same.
+    pub(crate) fn updated(
+        self,
+        title: Option<String>,
+        body: Option<String>,
+        tags: Option<BTreeSet<String>>,
+    ) -> Self {
+        let mut outline = self.outline;
+        outline.title = title.unwrap_or(outline.title);
+        outline.tags = tags.unwrap_or(outline.tags);
+        Self::from_parts(outline, body.unwrap_or(self.body), self.extra_fields)
+    }
+
+    /// Replace the outline by one with the same tags and fingerprint.
+    pub(crate) fn with_outline(self, outline: Outline) -> Self {
+        debug_assert_eq!(self.outline.fingerprint, outline.fingerprint);
+        Self { outline, ..self }
+    }
+
+    /// Everything except the body.
+    #[must_use]
+    pub const fn outline(&self) -> &Outline {
+        &self.outline
     }
 
     /// The title of the requirement.
     #[must_use]
     pub fn title(&self) -> &str {
-        &self.content.title
+        &self.outline.title
     }
 
     /// The body of the requirement.
@@ -145,13 +94,13 @@ impl Requirement {
     /// This is the markdown content after the heading.
     #[must_use]
     pub fn body(&self) -> &str {
-        &self.content.body
+        &self.body
     }
 
     /// The tags on the requirement
     #[must_use]
     pub const fn tags(&self) -> &BTreeSet<String> {
-        &self.content.tags
+        &self.outline.tags
     }
 
     /// The human-readable identifier for this requirement.
@@ -159,108 +108,94 @@ impl Requirement {
     /// In normal usage these should be stable
     #[must_use]
     pub const fn hrid(&self) -> &Hrid {
-        &self.metadata.hrid
+        &self.outline.hrid
     }
 
     /// The unique, stable identifier of this requirement
     #[must_use]
     pub const fn uuid(&self) -> Uuid {
-        self.metadata.uuid
+        self.outline.uuid
     }
 
     /// When the requirement was first created
     #[must_use]
     pub const fn created(&self) -> Timestamp {
-        self.metadata.created
+        self.outline.created
     }
 
-    /// Returns a value generated by hashing the content of the Requirement.
+    /// Returns a value generated by hashing the body and tags.
     ///
-    /// Any change to the requirement will change the fingerprint. This is used
-    /// to determine when links are 'suspect'. Meaning that because a
-    /// requirement has been modified, related or dependent requirements
+    /// This is used to determine when links are 'suspect'. Meaning that because
+    /// a requirement has been modified, related or dependent requirements
     /// also need to be reviewed to ensure consistency.
     #[must_use]
-    pub fn fingerprint(&self) -> String {
-        self.content.fingerprint()
+    pub fn fingerprint(&self) -> &str {
+        &self.outline.fingerprint
     }
+}
+
+/// Calculate the fingerprint of a requirement's content.
+///
+/// The fingerprint is an xxHash3 128-bit hash of the Borsh-serialized body and
+/// tags. The title and HRID are excluded so that renaming requirements or
+/// updating titles doesn't invalidate child requirement links.
+fn fingerprint(body: &str, tags: &BTreeSet<String>) -> String {
+    #[derive(BorshSerialize)]
+    struct FingerprintData<'a> {
+        body: &'a str,
+        tags: &'a BTreeSet<String>,
+    }
+
+    // encode using [borsh](https://borsh.io/)
+    let encoded = borsh::to_vec(&FingerprintData { body, tags }).expect("this should never fail");
+
+    // Generate an xxHash3 128-bit fingerprint. This is deterministic and
+    // intentionally non-cryptographic: fingerprints are used for change
+    // detection, not adversarial integrity checks.
+    let hash = xxh3_128(&encoded);
+
+    // Encode the full 128-bit value as a fixed-width (32-character) lowercase
+    // hex string.
+    format!("{hash:032x}")
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use super::*;
 
-    use super::Content;
+    fn fingerprint_of(body: &str, tags: &[&str]) -> String {
+        let tags = tags.iter().map(ToString::to_string).collect();
+        fingerprint(body, &tags)
+    }
 
     /// A different value would make every link in existing stores suspect.
     #[test]
     fn fingerprint_never_changes() {
-        let content = Content {
-            title: "Title".to_string(),
-            body: "Body".to_string(),
-            tags: ["a".to_string(), "b".to_string()].into(),
-        };
-        assert_eq!(content.fingerprint(), "5e82c162abc9ed5e4929236170e28fd1");
+        assert_eq!(
+            fingerprint_of("Body", &["a", "b"]),
+            "5e82c162abc9ed5e4929236170e28fd1"
+        );
     }
 
     #[test]
     fn fingerprint_is_stable_with_tag_order() {
-        let content1 = Content {
-            title: "Title".to_string(),
-            body: "Some string".to_string(),
-            tags: ["tag1".to_string(), "tag2".to_string()].into(),
-        };
-        let content2 = Content {
-            title: "Title".to_string(),
-            body: "Some string".to_string(),
-            tags: ["tag2".to_string(), "tag1".to_string()].into(),
-        };
-        assert_eq!(content1.fingerprint(), content2.fingerprint());
+        assert_eq!(
+            fingerprint_of("Body", &["a", "b"]),
+            fingerprint_of("Body", &["b", "a"])
+        );
     }
 
     #[test]
-    fn tags_affect_fingerprint() {
-        let content1 = Content {
-            title: "Title".to_string(),
-            body: "Some string".to_string(),
-            tags: ["tag1".to_string()].into(),
-        };
-        let content2 = Content {
-            title: "Title".to_string(),
-            body: "Some string".to_string(),
-            tags: ["tag1".to_string(), "tag2".to_string()].into(),
-        };
-        assert_ne!(content1.fingerprint(), content2.fingerprint());
-    }
-
-    #[test]
-    fn body_affects_fingerprint() {
-        let content1 = Content {
-            title: "Title".to_string(),
-            body: "Some string".to_string(),
-            tags: BTreeSet::default(),
-        };
-        let content2 = Content {
-            title: "Title".to_string(),
-            body: "Other string".to_string(),
-            tags: BTreeSet::default(),
-        };
-        assert_ne!(content1.fingerprint(), content2.fingerprint());
+    fn body_and_tags_affect_fingerprint() {
+        let original = fingerprint_of("Body", &["a"]);
+        assert_ne!(original, fingerprint_of("Body", &["a", "b"]));
+        assert_ne!(original, fingerprint_of("Other", &["a"]));
     }
 
     #[test]
     fn title_does_not_affect_fingerprint() {
-        let content1 = Content {
-            title: "Title One".to_string(),
-            body: "Some string".to_string(),
-            tags: BTreeSet::default(),
-        };
-        let content2 = Content {
-            title: "Title Two".to_string(),
-            body: "Some string".to_string(),
-            tags: BTreeSet::default(),
-        };
-        // Title changes should NOT affect fingerprint
-        assert_eq!(content1.fingerprint(), content2.fingerprint());
+        let new =
+            |title: &str| Requirement::new("USR-001".parse().unwrap(), title.into(), "Body".into());
+        assert_eq!(new("One").fingerprint(), new("Two").fingerprint());
     }
 }

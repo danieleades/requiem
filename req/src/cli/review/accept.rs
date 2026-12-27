@@ -183,11 +183,11 @@ impl Command {
 /// Find the link from `child` to `parent` as `(child, parent)` UUIDs.
 fn find_link(directory: &Directory, child: &Hrid, parent: &Hrid) -> Option<(Uuid, Uuid)> {
     let child = directory.find_by_hrid(child)?;
-    child
-        .parents
-        .iter()
-        .find(|(_, link)| link.hrid == *parent)
-        .map(|(uuid, _)| (*child.uuid, *uuid))
+    directory
+        .parents(child.uuid)
+        .into_iter()
+        .find(|link| link.hrid == parent)
+        .map(|link| (child.uuid, link.uuid))
 }
 
 /// Accept exactly the given link.

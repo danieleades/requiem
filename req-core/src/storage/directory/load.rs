@@ -13,7 +13,7 @@ use yaml_serde::Mapping;
 
 use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
 use crate::{
-    Requirement,
+    Outline, Requirement,
     domain::{Hrid, Tree, TreeInsertError},
     storage::{ConfigError, LoadError, MarkdownRequirement, load_config},
 };
@@ -196,7 +196,7 @@ pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
     let config = load_config(&root).map_err(DirectoryLoadError::InvalidConfig)?;
     let results: Vec<_> = collect_markdown_paths(&root)?
         .par_iter()
-        .map(|path| load_requirement(path))
+        .map(|path| load_outline(path))
         .collect();
 
     let mut requirements = Vec::with_capacity(results.len());
@@ -214,10 +214,10 @@ pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
     } else {
         requirements
             .iter()
-            .filter(|(req, _path)| !config.is_kind_allowed(req.hrid().kind()))
-            .map(|(req, path)| DisallowedKind {
+            .filter(|(outline, _path)| !config.is_kind_allowed(outline.hrid.kind()))
+            .map(|(outline, path)| DisallowedKind {
                 path: path.clone(),
-                hrid: req.hrid().clone(),
+                hrid: outline.hrid.clone(),
             })
             .collect()
     };
@@ -225,9 +225,9 @@ pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
     let mut tree = Tree::with_capacity(requirements.len());
     let mut paths: HashMap<_, PathBuf> = HashMap::with_capacity(requirements.len());
     let mut duplicates = Vec::new();
-    for (req, path) in requirements {
-        let uuid = req.uuid();
-        match tree.insert(req) {
+    for (outline, path) in requirements {
+        let uuid = outline.uuid;
+        match tree.insert(outline) {
             Ok(()) => {
                 paths.insert(uuid, path);
             }
@@ -246,16 +246,12 @@ pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
         }
     }
 
-    // Note: No need to rebuild edges - DiGraphMap::add_edge() automatically
-    // creates nodes if they don't exist, so edges are created correctly
-    // even when children are inserted before their parents.
-
     Ok(Loaded {
         directory: Directory {
             root,
             tree,
             config,
-            dirty: HashSet::new(),
+            unsaved: HashMap::new(),
             paths,
             deletions: HashSet::new(),
         },
@@ -309,8 +305,9 @@ fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadE
     Ok(paths)
 }
 
-/// Load the requirement in a file, or `None` if it is another kind of markdown.
-fn load_requirement(path: &Path) -> Result<Option<(Requirement, PathBuf)>, UnparseableFile> {
+/// Load the outline of the requirement in a file, or `None` if it is another
+/// kind of markdown.
+fn load_outline(path: &Path) -> Result<Option<(Outline, PathBuf)>, UnparseableFile> {
     let unparseable = |error, uuid| UnparseableFile {
         path: path.to_path_buf(),
         error,
@@ -318,13 +315,14 @@ fn load_requirement(path: &Path) -> Result<Option<(Requirement, PathBuf)>, Unpar
     };
 
     let bytes = std::fs::read(path).map_err(|error| unparseable(error.into(), None))?;
-    let parse = || -> Result<Requirement, LoadError> {
+    let parse = || -> Result<Outline, LoadError> {
         let text = std::str::from_utf8(&bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        Ok(MarkdownRequirement::parse(text)?.try_into()?)
+        let requirement = Requirement::from(MarkdownRequirement::parse(text)?);
+        Ok(requirement.into_parts().0)
     };
     let error = match parse() {
-        Ok(requirement) => return Ok(Some((requirement, path.to_path_buf()))),
+        Ok(outline) => return Ok(Some((outline, path.to_path_buf()))),
         Err(error) => error,
     };
 
@@ -386,7 +384,7 @@ mod tests {
 
         for requirement in [r1, r2] {
             let view = loaded.find_by_hrid(requirement.hrid()).unwrap();
-            assert_eq!(*view.uuid, requirement.uuid());
+            assert_eq!(view.uuid, requirement.uuid());
         }
     }
 
@@ -526,11 +524,11 @@ mod tests {
         assert!(matches!(result, Err(DirectoryLoadError::Walk(_))));
     }
 
-    fn load_file(content: &[u8]) -> Result<Option<(Requirement, PathBuf)>, UnparseableFile> {
+    fn load_file(content: &[u8]) -> Result<Option<(Outline, PathBuf)>, UnparseableFile> {
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("file.md");
         std::fs::write(&path, content).unwrap();
-        load_requirement(&path)
+        load_outline(&path)
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! A filesystem backed store of requirements
 //!
 //! The [`Directory`] provides a way to manage requirements stored in a
-//! directory structure. It is a wrapper around the filesystem agnostic
-//! [`Tree`].
+//! directory structure. It holds the outline of every requirement in a
+//! filesystem agnostic [`Tree`], and leaves the bodies in the files.
 //!
 //! The core store and its read-only queries live here; related behaviour is
 //! split into focused submodules:
@@ -11,6 +11,7 @@
 //! - `integrity`: opening a damaged directory and collecting its problems
 //! - `edit`: adding, linking, renaming, moving, and deleting requirements
 //! - `maintenance`: drift detection, suspect-link review, and repair
+//! - `read`: reading whole requirements, including their bodies
 //! - `flush`: persisting pending changes back to disk
 
 use std::{
@@ -20,7 +21,8 @@ use std::{
 
 use uuid::Uuid;
 
-use crate::domain::{Config, Hrid, RequirementView, Tree};
+use self::read::Unsaved;
+use crate::domain::{Config, Hrid, Outline, ParentLink, Tree};
 
 mod delete;
 mod edit;
@@ -28,6 +30,7 @@ mod flush;
 mod integrity;
 mod load;
 mod maintenance;
+mod read;
 
 pub use delete::{DeleteMode, DeleteRequirementError, Deletion};
 pub use edit::{
@@ -39,6 +42,7 @@ pub use integrity::{
 };
 pub use load::DirectoryLoadError;
 pub use maintenance::{AcceptResult, AcceptSuspectLinkError, SyncPathsError};
+pub use read::ReadError;
 
 /// A filesystem backed store of requirements.
 pub struct Directory {
@@ -46,20 +50,15 @@ pub struct Directory {
     root: PathBuf,
     tree: Tree,
     config: Config,
-    dirty: HashSet<Uuid>,
-    /// Source paths for requirements that were loaded from disk.
-    /// Used to save requirements back to their original location.
+    /// Requirements to write on flush.
+    unsaved: HashMap<Uuid, Unsaved>,
+    /// Where each requirement is stored, or will be after a flush.
     paths: HashMap<Uuid, PathBuf>,
     /// Paths to delete on flush.
     deletions: HashSet<PathBuf>,
 }
 
 impl Directory {
-    /// Mark a requirement as needing to be flushed to disk.
-    fn mark_dirty(&mut self, uuid: Uuid) {
-        self.dirty.insert(uuid);
-    }
-
     /// Returns the filesystem root backing this directory.
     #[must_use]
     pub fn root(&self) -> &Path {
@@ -100,18 +99,17 @@ impl Directory {
     pub fn path_for(&self, hrid: &Hrid) -> Option<&Path> {
         self.tree
             .find_by_hrid(hrid)
-            .and_then(|view| self.paths.get(view.uuid))
+            .and_then(|outline| self.paths.get(&outline.uuid))
             .map(PathBuf::as_path)
     }
 
-    /// Returns the HRID of every requirement, which is cheaper than
-    /// [`Self::requirements`].
+    /// Returns the HRID of every requirement, sorted.
     pub fn hrids(&self) -> impl Iterator<Item = &Hrid> + '_ {
-        self.tree.hrids().map(|(_, hrid)| hrid)
+        self.tree.hrids()
     }
 
-    /// Returns an iterator over all requirements stored in the directory.
-    pub fn requirements(&'_ self) -> impl Iterator<Item = RequirementView<'_>> + '_ {
+    /// Returns the outline of every requirement, sorted by HRID.
+    pub fn requirements(&self) -> impl Iterator<Item = &Outline> + '_ {
         self.tree.iter()
     }
 
@@ -126,43 +124,40 @@ impl Directory {
     /// Unless this is empty, saving `config` would make the store unloadable.
     #[must_use]
     pub fn kinds_disallowed_by(&self, config: &Config) -> BTreeSet<&str> {
-        self.requirements()
-            .map(|requirement| requirement.hrid.kind())
+        self.hrids()
+            .map(Hrid::kind)
             .filter(|kind| self.config.is_kind_allowed(kind) && !config.is_kind_allowed(kind))
             .collect()
     }
 
-    /// Retrieves a requirement by its human-readable identifier.
+    /// Finds a requirement by its HRID.
     #[must_use]
-    pub fn requirement_by_hrid(&self, hrid: &Hrid) -> Option<crate::Requirement> {
-        self.tree
-            .find_by_hrid(hrid)
-            .map(RequirementView::into_requirement)
-    }
-
-    /// Find a requirement by its HRID, returning a view.
-    #[must_use]
-    pub fn find_by_hrid(&self, hrid: &Hrid) -> Option<RequirementView<'_>> {
+    pub fn find_by_hrid(&self, hrid: &Hrid) -> Option<&Outline> {
         self.tree.find_by_hrid(hrid)
     }
 
-    /// Find a requirement by its UUID.
+    /// Finds a requirement by its UUID.
     #[must_use]
-    pub fn find_by_uuid(&self, uuid: Uuid) -> Option<RequirementView<'_>> {
-        self.tree.requirement(uuid)
+    pub fn find_by_uuid(&self, uuid: Uuid) -> Option<&Outline> {
+        self.tree.get(uuid)
     }
 
-    /// Get the HRIDs of all children of a requirement.
+    /// Returns a requirement's links to its parents, sorted by HRID.
+    #[must_use]
+    pub fn parents(&self, uuid: Uuid) -> Vec<ParentLink<'_>> {
+        self.tree.parents(uuid)
+    }
+
+    /// Returns the children of a requirement, sorted by HRID.
+    #[must_use]
+    pub fn children(&self, uuid: Uuid) -> Vec<&Outline> {
+        self.tree.children(uuid)
+    }
+
+    /// Get the HRIDs of all children of a requirement, sorted.
     #[must_use]
     pub fn children_of(&self, hrid: &Hrid) -> Vec<Hrid> {
-        let Some(view) = self.tree.find_by_hrid(hrid) else {
-            return vec![];
-        };
-
-        view.children
-            .iter()
-            .filter_map(|uuid| self.tree.hrid(*uuid).cloned())
-            .collect()
+        self.related(hrid, Tree::children)
     }
 
     /// Get all ancestors (transitive parents) of a requirement by HRID.
@@ -170,18 +165,7 @@ impl Directory {
     /// The result is deduplicated and sorted.
     #[must_use]
     pub fn ancestors_of(&self, hrid: &Hrid) -> Vec<Hrid> {
-        let Some(view) = self.tree.find_by_hrid(hrid) else {
-            return vec![];
-        };
-
-        let mut collected: BTreeSet<Hrid> = BTreeSet::new();
-        for uuid in self.tree.ancestors_of(*view.uuid) {
-            if let Some(hrid) = self.tree.hrid(uuid) {
-                collected.insert(hrid.clone());
-            }
-        }
-
-        collected.into_iter().collect()
+        self.related(hrid, Tree::ancestors_of)
     }
 
     /// Get all descendants (transitive children) of a requirement by HRID.
@@ -189,18 +173,15 @@ impl Directory {
     /// The result is deduplicated and sorted.
     #[must_use]
     pub fn descendants_of(&self, hrid: &Hrid) -> Vec<Hrid> {
-        let Some(view) = self.tree.find_by_hrid(hrid) else {
-            return vec![];
-        };
+        self.related(hrid, Tree::descendants_of)
+    }
 
-        let mut collected: BTreeSet<Hrid> = BTreeSet::new();
-        for uuid in self.tree.descendants_of(*view.uuid) {
-            if let Some(hrid) = self.tree.hrid(uuid) {
-                collected.insert(hrid.clone());
-            }
-        }
-
-        collected.into_iter().collect()
+    fn related(&self, hrid: &Hrid, find: fn(&Tree, Uuid) -> Vec<&Outline>) -> Vec<Hrid> {
+        self.find_by_hrid(hrid)
+            .into_iter()
+            .flat_map(|outline| find(&self.tree, outline.uuid))
+            .map(|outline| outline.hrid.clone())
+            .collect()
     }
 }
 

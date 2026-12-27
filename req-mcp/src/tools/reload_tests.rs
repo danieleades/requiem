@@ -185,8 +185,17 @@ async fn unloadable_store_serves_stale_reads_and_refuses_writes() {
     f.write("USR-001", 1, "unseen");
     fs::write(f.path("SYS-001.md"), BROKEN).unwrap();
 
-    let result = f.get("USR-001").await.unwrap();
-    assert_eq!(data(&result)["body"], "last good");
+    // The last good body of a changed file is gone, but the rest is known.
+    let error = f.get("USR-001").await.unwrap_err();
+    let error = error.data.unwrap();
+    assert!(error["reason"].as_str().unwrap().contains("was changed"));
+    let result = discovery::list_requirements(
+        &f.server,
+        Parameters(serde_json::from_value(json!({ "kind": "USR" })).unwrap()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(data(&result)["results"][0]["hrid"], "USR-001");
     let reason = data(&result)["stale"]["reason"].as_str().unwrap();
     assert!(reason.contains("SYS-001.md"), "{reason}");
     let text = serde_json::to_string(&result.content).unwrap();
@@ -297,8 +306,8 @@ async fn missing_root_is_not_an_empty_store() {
     let moved = root.with_extension("moved");
     fs::rename(root, &moved).unwrap();
 
-    let result = f.get("USR-001").await.unwrap();
-    assert!(data(&result)["stale"]["reason"].is_string());
+    let error = f.get("USR-001").await.unwrap_err();
+    assert!(error.data.unwrap()["stale"]["reason"].is_string());
     let created = f
         .create(json!({ "kind": "USR", "title": "T", "body": "B" }))
         .await;

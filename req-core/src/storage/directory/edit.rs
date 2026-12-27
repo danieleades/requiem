@@ -5,11 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Directory, load::lexical_absolute};
+use super::{Directory, ReadError, load::lexical_absolute, read::Unsaved};
 use crate::{
     Requirement,
     domain::{
-        Hrid, LinkRequirementError, RenameError, RequirementView, UnlinkRequirementError,
+        Hrid, LinkRequirementError, RenameError, UnlinkRequirementError,
         hrid::{KindString, NamespaceSegment},
     },
     storage::markdown::trim_empty_lines,
@@ -51,6 +51,10 @@ pub enum UpdateRequirementError {
     /// The new title spans multiple lines, which the heading cannot store.
     #[error("Title must be a single line")]
     MultilineTitle,
+
+    /// The rest of the requirement could not be read.
+    #[error(transparent)]
+    Read(#[from] ReadError),
 }
 
 /// Error type for renaming requirements.
@@ -236,12 +240,13 @@ impl Directory {
             split_title_and_body(content)
         };
 
-        let requirement = Requirement::new(hrid, title, body);
+        let requirement = Requirement::new(hrid, title, trim_empty_lines(&body));
 
-        self.tree.insert(requirement.clone())?;
+        self.tree.insert(requirement.outline().clone())?;
         let canonical = self.canonical_path_for(requirement.hrid());
         self.paths.insert(requirement.uuid(), canonical);
-        self.mark_dirty(requirement.uuid());
+        self.unsaved
+            .insert(requirement.uuid(), Unsaved::InMemory(requirement.clone()));
 
         tracing::info!(
             "Added requirement: {}",
@@ -265,8 +270,8 @@ impl Directory {
     ///
     /// # Errors
     ///
-    /// Returns an error if the requirement does not exist or if the title
-    /// spans multiple lines (the heading cannot store it).
+    /// Returns an error if the requirement does not exist, if its file can't be
+    /// read or if the title spans multiple lines (the heading cannot store it).
     pub fn update_requirement(
         &mut self,
         hrid: &Hrid,
@@ -282,29 +287,22 @@ impl Directory {
         }
         let body = body.map(|body| trim_empty_lines(&body));
 
-        let Some(view) = self.tree.find_by_hrid(hrid) else {
+        let Some(outline) = self.tree.find_by_hrid(hrid) else {
             return Err(UpdateRequirementError::NotFound {
                 hrid: hrid.clone(),
                 digits: self.config.digits(),
             });
         };
-        let uuid = *view.uuid;
-
-        let Some(changed) = self
-            .tree
-            .update_requirement_content(uuid, title, body, tags)
-        else {
-            return Err(UpdateRequirementError::NotFound {
-                hrid: hrid.clone(),
-                digits: self.config.digits(),
-            });
-        };
-
-        if changed {
-            self.mark_dirty(uuid);
+        let original = self.read(outline)?;
+        let updated = original.clone().updated(title, body, tags);
+        if updated == original {
+            return Ok(false);
         }
 
-        Ok(changed)
+        self.tree.update_content(updated.outline());
+        self.unsaved
+            .insert(updated.uuid(), Unsaved::InMemory(updated));
+        Ok(true)
     }
 
     /// Link two requirements together with a parent-child relationship.
@@ -321,9 +319,9 @@ impl Directory {
         &mut self,
         child: &Hrid,
         parent: &Hrid,
-    ) -> Result<RequirementView<'_>, LinkRequirementError> {
+    ) -> Result<(), LinkRequirementError> {
         let outcome = self.tree.link_requirement(child, parent)?;
-        self.mark_dirty(outcome.child_uuid);
+        self.mark_unsaved(outcome.child_uuid);
 
         if !outcome.already_linked {
             let digits = self.config.digits();
@@ -334,9 +332,7 @@ impl Directory {
             );
         }
 
-        self.tree
-            .requirement(outcome.child_uuid)
-            .ok_or(LinkRequirementError::ChildNotFound(outcome.child_hrid))
+        Ok(())
     }
 
     /// Unlink two requirements, removing the parent-child relationship.
@@ -353,7 +349,7 @@ impl Directory {
         parent: &Hrid,
     ) -> Result<(), UnlinkRequirementError> {
         let child_uuid = self.tree.unlink_requirement(child, parent)?;
-        self.mark_dirty(child_uuid);
+        self.mark_unsaved(child_uuid);
 
         let digits = self.config.digits();
         tracing::info!(
@@ -370,7 +366,7 @@ impl Directory {
     /// This method:
     /// - Updates the HRID in the tree
     /// - Updates the file path mapping
-    /// - Marks the renamed requirement and all its children as dirty
+    /// - Marks the renamed requirement and all its children as unsaved
     ///
     /// The actual file renaming and content updates happen during `flush()`.
     ///
@@ -406,6 +402,11 @@ impl Directory {
         // Perform rename in tree (this updates all parent references)
         let (uuid, children_uuids) = self.tree.rename_requirement(old_hrid, new_hrid)?;
 
+        self.mark_unsaved(uuid);
+        for child in &children_uuids {
+            self.mark_unsaved(*child);
+        }
+
         // Update file path mapping. The new path is registered even when no
         // old path was recorded (e.g. a requirement added and renamed before
         // ever being flushed) so the old file is always reconciled on flush.
@@ -413,14 +414,6 @@ impl Directory {
             self.deletions.insert(old_path);
         }
         self.paths.insert(uuid, new_path);
-
-        // Mark the renamed requirement as dirty
-        self.dirty.insert(uuid);
-
-        // Mark all children as dirty (their parent HRID changed in frontmatter)
-        for child_uuid in &children_uuids {
-            self.dirty.insert(*child_uuid);
-        }
 
         // Collect children HRIDs for reporting
         let children_hrids: Vec<Hrid> = children_uuids
@@ -514,7 +507,7 @@ impl Directory {
     /// - Moves the file to the new location
     /// - Extracts the HRID from the new path
     /// - If the HRID changed, updates it (like rename)
-    /// - Marks the requirement and optionally its children as dirty
+    /// - Marks the requirement and optionally its children as unsaved
     ///
     /// # Errors
     ///
@@ -538,9 +531,11 @@ impl Directory {
                 digits: self.config.digits(),
             });
         };
-        let uuid = *view.uuid;
+        let uuid = view.uuid;
 
         let (new_path, new_hrid) = self.check_move_requirement(hrid, new_path)?;
+
+        self.mark_unsaved(uuid);
 
         // Check if HRID changed
         let children_updated = if &new_hrid == hrid {
@@ -555,9 +550,8 @@ impl Directory {
                 .filter_map(|uuid| self.tree.hrid(*uuid).cloned())
                 .collect();
 
-            // Mark children as dirty
-            for child_uuid in &children_uuids {
-                self.dirty.insert(*child_uuid);
+            for child in &children_uuids {
+                self.mark_unsaved(*child);
             }
 
             Some(children_hrids)
@@ -571,9 +565,6 @@ impl Directory {
 
         // Set new path
         self.paths.insert(uuid, new_path);
-
-        // Mark the requirement as dirty
-        self.dirty.insert(uuid);
 
         Ok(children_updated)
     }
@@ -590,8 +581,6 @@ fn split_title_and_body(content: String) -> (String, String) {
             let title = after_hashes.to_string();
             // Skip newline after heading but preserve indentation in body
             let body = content[first_line_end + 1..].to_string();
-            // Trim only empty lines from start/end, preserve indentation
-            let body = trim_empty_lines(&body);
             (title, body)
         } else {
             // No heading
@@ -654,6 +643,10 @@ fn load_template(root: &Path, hrid: &Hrid) -> String {
 mod tests {
     use super::{super::setup_temp_directory, *};
 
+    fn read(dir: &Directory, hrid: &Hrid) -> Requirement {
+        dir.read(dir.find_by_hrid(hrid).unwrap()).unwrap()
+    }
+
     #[test]
     fn can_add_requirement() {
         let (_tmp, mut dir) = setup_temp_directory();
@@ -664,7 +657,7 @@ mod tests {
         assert_eq!(r1.hrid().display(3).to_string(), "REQ-001");
 
         let loaded = Directory::new(dir.root.clone()).unwrap();
-        assert_eq!(*loaded.find_by_hrid(r1.hrid()).unwrap().uuid, r1.uuid());
+        assert_eq!(loaded.find_by_hrid(r1.hrid()).unwrap().uuid, r1.uuid());
     }
 
     #[test]
@@ -693,10 +686,10 @@ mod tests {
         reloaded.flush().unwrap();
 
         let updated = Directory::new(dir.root.clone()).unwrap();
-        let parents = updated.find_by_hrid(child.hrid()).unwrap().parents;
+        let parents = updated.parents(child.uuid());
         assert_eq!(parents.len(), 1);
-        assert_eq!(parents[0].0, parent.uuid());
-        assert_eq!(&parents[0].1.hrid, parent.hrid());
+        assert_eq!(parents[0].uuid, parent.uuid());
+        assert_eq!(parents[0].hrid, parent.hrid());
     }
 
     #[test]
@@ -803,7 +796,7 @@ mod tests {
         dir.flush().unwrap();
 
         let reloaded = Directory::new(dir.root.clone()).unwrap();
-        let updated = reloaded.requirement_by_hrid(req.hrid()).unwrap();
+        let updated = read(&reloaded, req.hrid());
         assert_eq!(updated.title(), "New title");
         assert_eq!(updated.body(), "New body");
         assert_eq!(updated.tags(), &BTreeSet::from(["tag1".to_string()]));
@@ -826,7 +819,7 @@ mod tests {
         dir.flush().unwrap();
 
         let reloaded = Directory::new(dir.root.clone()).unwrap();
-        let updated = reloaded.requirement_by_hrid(req.hrid()).unwrap();
+        let updated = read(&reloaded, req.hrid());
         assert_eq!(updated.title(), "Renamed");
         assert_eq!(updated.body(), "Body");
     }
@@ -900,18 +893,15 @@ mod tests {
             None,
         )
         .unwrap();
+        let in_memory = read(&dir, req.hrid());
         dir.flush().unwrap();
 
         // The stored values match what a reload from disk produces.
-        let view = dir.find_by_hrid(req.hrid()).unwrap();
-        let (in_memory_title, in_memory_body) =
-            (view.content.title.clone(), view.content.body.clone());
         let reloaded = Directory::new(dir.root.clone()).unwrap();
-        let reloaded_view = reloaded.find_by_hrid(req.hrid()).unwrap();
-        assert_eq!(reloaded_view.content.title, in_memory_title);
-        assert_eq!(reloaded_view.content.body, in_memory_body);
-        assert_eq!(in_memory_title, "Padded title");
-        assert_eq!(in_memory_body, "Padded body");
+        let reloaded = read(&reloaded, req.hrid());
+        assert_eq!(in_memory, reloaded);
+        assert_eq!(reloaded.title(), "Padded title");
+        assert_eq!(reloaded.body(), "Padded body");
     }
 
     #[test]
@@ -1087,7 +1077,7 @@ mod tests {
         ] {
             let (_tmp, mut dir) = setup_for_move(setting);
             let hrid: Hrid = "USR-001".parse().unwrap();
-            let uuid = *dir.find_by_hrid(&hrid).unwrap().uuid;
+            let uuid = dir.find_by_hrid(&hrid).unwrap().uuid;
 
             dir.move_requirement(&hrid, dir.root.join(path)).unwrap();
             dir.flush().unwrap();
