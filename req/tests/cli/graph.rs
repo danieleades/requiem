@@ -36,14 +36,25 @@ fn graph_links_parents_to_children() {
 }
 
 #[test]
-fn graph_shows_missing_parents_without_a_title() {
+fn graph_keeps_missing_parents_apart_from_a_requirement_with_the_same_hrid() {
     let tmp = TempDir::new().unwrap();
     let child = requirement(B, "SYS-001", Some((A, "USR-001")));
     write(&tmp, "SYS-001.md", &child);
+    write(&tmp, "USR-001.md", &requirement(C, "USR-001", None));
 
-    let graph = req_ok(tmp.path(), &["graph", "SYS-001"]);
-    assert!(graph.contains(r#""USR-001" -> "SYS-001";"#), "{graph}");
-    assert!(!graph.contains(r#""USR-001" [label"#), "{graph}");
+    assert_eq!(
+        req_ok(tmp.path(), &["graph"]),
+        format!(
+            r#"digraph requirements {{
+  node [shape=box];
+  "SYS-001" [label="SYS-001\nTitle"];
+  "USR-001" [label="USR-001\nTitle"];
+  "{A}" -> "SYS-001";
+  "{A}" [label="USR-001\n(missing)"];
+}}
+"#
+        )
+    );
 }
 
 #[test]

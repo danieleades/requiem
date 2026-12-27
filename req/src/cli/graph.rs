@@ -66,20 +66,30 @@ impl Command {
             let id = hrid.display(digits);
             println!("  {} [label=\"{id}\\n{title}\"];", quote(hrid));
         }
+        // Missing parents are identified by UUID, because their HRID may have
+        // been reused.
+        let mut missing = BTreeMap::new();
         for (child, requirement) in &requirements {
-            let parents: BTreeSet<&Hrid> = requirement
-                .parents
-                .iter()
-                .filter_map(|(uuid, stored)| match directory.find_by_uuid(*uuid) {
-                    Some(parent) => requirements
-                        .contains_key(parent.hrid)
-                        .then_some(parent.hrid),
-                    None => (!self.descendants).then_some(&stored.hrid),
-                })
-                .collect();
-            for parent in parents {
-                println!("  {} -> {};", quote(parent), quote(child));
+            let mut parents = BTreeSet::new();
+            for (uuid, stored) in &requirement.parents {
+                match directory.find_by_uuid(*uuid) {
+                    Some(parent) if requirements.contains_key(parent.hrid) => {
+                        parents.insert(quote(parent.hrid));
+                    }
+                    None if !self.descendants => {
+                        missing.insert(*uuid, &stored.hrid);
+                        parents.insert(format!("\"{uuid}\""));
+                    }
+                    _ => {}
+                }
             }
+            for parent in parents {
+                println!("  {parent} -> {};", quote(child));
+            }
+        }
+        for (uuid, hrid) in missing {
+            let id = hrid.display(digits);
+            println!("  \"{uuid}\" [label=\"{id}\\n(missing)\"];");
         }
         println!("}}");
         Ok(())
