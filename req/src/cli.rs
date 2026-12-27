@@ -28,7 +28,7 @@ mod unlink;
 mod validate;
 
 use clap::ArgAction;
-pub use exit::exit_code;
+pub use exit::report;
 use exit::{Outcome, Stop};
 use list::List;
 use req_core::{Hrid, domain::hrid::KindString};

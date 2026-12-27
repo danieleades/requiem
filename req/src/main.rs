@@ -12,9 +12,12 @@ use clap::Parser;
 
 mod cli;
 
-fn main() -> anyhow::Result<ExitCode> {
+fn main() -> ExitCode {
     #[cfg(feature = "unstable-hrid-completion")]
     cli::complete::hrids::run_if_requested();
 
-    cli::exit_code(cli::Cli::parse().run())
+    match cli::Cli::parse().run() {
+        Ok(outcome) => outcome.into(),
+        Err(error) => cli::report(&error),
+    }
 }

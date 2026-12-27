@@ -22,27 +22,30 @@ pub enum Stop {
     Usage(String),
 }
 
-/// Choose the exit code, reporting the reason if the command was stopped.
-///
-/// Other errors are returned, for `main` to report.
-pub fn exit_code(result: anyhow::Result<Outcome>) -> anyhow::Result<ExitCode> {
-    let code = match result {
-        Ok(Outcome::Success) => 0,
-        Ok(Outcome::IssuesFound) => 2,
-        // The status that shells report for programs stopped by a closed pipe.
-        Err(error) if is_broken_pipe(&error) => 141,
-        Err(error) => {
-            let stop = error.downcast::<Stop>()?;
-            // The exit code matters more than a failure to print the reason.
-            let _ = writeln!(io::stderr(), "{stop}");
-            match stop {
-                Stop::Cancelled => 130,
-                // `EX_USAGE` from `sysexits.h`
-                Stop::Usage(_) => 64,
-            }
+impl From<Outcome> for ExitCode {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Success => Self::SUCCESS,
+            Outcome::IssuesFound => Self::from(2),
         }
+    }
+}
+
+/// Print an error, and choose the exit code for it.
+pub fn report(error: &anyhow::Error) -> ExitCode {
+    if is_broken_pipe(error) {
+        // The status that shells report for programs stopped by a closed pipe.
+        return ExitCode::from(141);
+    }
+    let (message, code) = match error.downcast_ref::<Stop>() {
+        Some(stop @ Stop::Cancelled) => (stop.to_string(), 130),
+        // `EX_USAGE` from `sysexits.h`
+        Some(stop @ Stop::Usage(_)) => (stop.to_string(), 64),
+        None => (format!("Error: {error:?}"), 1),
     };
-    Ok(ExitCode::from(code))
+    // The exit code matters more than a failure to print the message.
+    let _ = writeln!(io::stderr(), "{message}");
+    ExitCode::from(code)
 }
 
 /// Whether the reader of a pipe closed it, as in `req list | head`.
