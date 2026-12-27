@@ -164,11 +164,7 @@ impl Tree {
                         child_uuid,
                         child_hrid: child_hrid.clone(),
                         parent_uuid,
-                        parent_hrid: self
-                            .hrids
-                            .get(&parent_uuid)
-                            .unwrap_or(&edge_data.parent_hrid)
-                            .clone(),
+                        parent_hrid: self.current_parent_hrid(parent_uuid, edge_data).clone(),
                         stored_fingerprint: edge_data.fingerprint.clone(),
                         current_fingerprint,
                     });

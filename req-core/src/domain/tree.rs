@@ -307,6 +307,12 @@ impl Tree {
         })
     }
 
+    /// The HRID stored in a link is outdated if the parent was renamed on disk,
+    /// and is only used if the parent is missing.
+    fn current_parent_hrid<'a>(&'a self, parent: Uuid, link: &'a EdgeData) -> &'a Hrid {
+        self.hrids.get(&parent).unwrap_or(&link.parent_hrid)
+    }
+
     /// Collect the parent links of a node from its outgoing graph edges.
     fn parent_links(&self, uuid: Uuid) -> Vec<(Uuid, Parent)> {
         self.graph
@@ -315,7 +321,7 @@ impl Tree {
                 (
                     parent_uuid,
                     Parent {
-                        hrid: edge_data.parent_hrid.clone(),
+                        hrid: self.current_parent_hrid(parent_uuid, edge_data).clone(),
                         fingerprint: edge_data.fingerprint.clone(),
                     },
                 )
