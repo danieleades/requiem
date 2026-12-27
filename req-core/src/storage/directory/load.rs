@@ -14,8 +14,8 @@ use yaml_serde::Mapping;
 use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
 use crate::{
     Requirement,
-    domain::{Config, Hrid, Tree, TreeInsertError, requirement::LoadError},
-    storage::MarkdownRequirement,
+    domain::{Hrid, Tree, TreeInsertError},
+    storage::{LoadError, MarkdownRequirement, config_path, load_config},
 };
 
 /// Error type for directory loading operations.
@@ -200,7 +200,10 @@ impl Loaded {
 /// Read every requirement below the root, collecting problems with individual
 /// files rather than failing on them.
 pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
-    let config = load_config(&root)?;
+    let config = load_config(&root).map_err(|message| DirectoryLoadError::InvalidConfig {
+        path: config_path(&root),
+        message,
+    })?;
     let results: Vec<_> = collect_markdown_paths(&root)?
         .par_iter()
         .map(|path| load_requirement(path))
@@ -270,21 +273,6 @@ pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
         disallowed_kinds,
         duplicates,
     })
-}
-
-/// Load `.req/config.toml` from the root, if present.
-///
-/// A missing config file is the normal un-initialised case and yields the
-/// default configuration. A config file that exists but cannot be read or
-/// parsed is an error: silently falling back to defaults would flip settings
-/// such as `subfolders_are_namespaces` and reinterpret the whole store.
-fn load_config(root: &Path) -> Result<Config, DirectoryLoadError> {
-    let path = root.join(".req/config.toml");
-    if path.exists() {
-        Config::load(&path).map_err(|message| DirectoryLoadError::InvalidConfig { path, message })
-    } else {
-        Ok(Config::default())
-    }
 }
 
 /// Make a path absolute and lexically resolve `.`/`..` components, so paths
@@ -520,7 +508,7 @@ mod tests {
     #[test]
     fn new_defaults_when_config_missing() {
         let (_tmp, dir) = setup_temp_directory();
-        assert_eq!(dir.config, Config::default());
+        assert_eq!(dir.config, crate::domain::Config::default());
     }
 
     #[test]

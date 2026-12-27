@@ -2,7 +2,7 @@
 
 use std::{io::Write, path::Path};
 
-use req_core::domain::hrid::KindString;
+use req_core::{domain::hrid::KindString, storage::save_config};
 use tracing::instrument;
 
 use crate::cli::{parse_kind, terminal::Colorize};
@@ -20,8 +20,8 @@ pub struct Command {
 
 impl Command {
     #[instrument(skip(out))]
-    pub fn run(self, config_path: &Path, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
-        let directory = super::load(config_path, root)?;
+    pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
+        let directory = super::load(root)?;
         let mut config = directory.config().clone();
 
         // Add kinds
@@ -58,9 +58,7 @@ impl Command {
 
         // Save config if any kinds were added
         if !added.is_empty() || self.description.is_some() {
-            config
-                .save(config_path)
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            save_config(root, &config).map_err(anyhow::Error::msg)?;
 
             if !added.is_empty() {
                 writeln!(

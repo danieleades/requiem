@@ -1,16 +1,13 @@
-//! Repository configuration loaded from `.req/config.toml`: HRID
-//! formatting, allowed kinds, and per-kind metadata.
+//! Repository configuration: HRID formatting, allowed kinds, and per-kind
+//! metadata.
 
-use std::{collections::HashMap, path::Path};
-
-use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Configuration for requirements management.
 ///
 /// This struct holds settings that control how requirements are managed,
 /// including HRID formatting, directory structure modes, and validation rules.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Versions", into = "Versions")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     /// The kinds of requirements that are allowed.
     ///
@@ -52,71 +49,13 @@ impl Default for Config {
         Self {
             allowed_kinds: Vec::new(),
             kind_metadata: HashMap::new(),
-            digits: default_digits(),
+            digits: 3,
             subfolders_are_namespaces: false,
         }
     }
 }
 
 impl Config {
-    /// Loads the configuration from a TOML file at the given path.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the file cannot be read or if the TOML content is
-    /// invalid.
-    pub fn load(path: &Path) -> Result<Self, String> {
-        let content = std::fs::read_to_string(path)
-            .map_err(|e| format!("Failed to read config file: {e}"))?;
-        toml::from_str(&content).map_err(|e| format!("Failed to parse config file: {e}"))
-    }
-
-    /// Saves the configuration to a TOML file at the given path, creating the
-    /// file's directory if only that is missing.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the configuration cannot be serialized to TOML or if
-    /// the file cannot be written.
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        use std::io::Write as _;
-
-        let content =
-            toml::to_string_pretty(self).map_err(|e| format!("Failed to serialize config: {e}"))?;
-
-        // Write to a temporary file in the same directory, then rename it over
-        // the destination so a crash mid-write cannot truncate the config.
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let write_err = |e: &dyn std::fmt::Display| format!("Failed to write config file: {e}");
-        if !dir.exists() {
-            std::fs::create_dir(dir).map_err(|e| write_err(&e))?;
-        }
-        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| write_err(&e))?;
-        tmp.write_all(content.as_bytes())
-            .map_err(|e| write_err(&e))?;
-
-        // The temp file is created owner-only on Unix and persist replaces
-        // the destination inode; carry over the destination's existing
-        // permissions (or the conventional 0o644 for new files).
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let permissions = std::fs::metadata(path).map_or_else(
-                |_| std::fs::Permissions::from_mode(0o644),
-                |metadata| metadata.permissions(),
-            );
-            tmp.as_file()
-                .set_permissions(permissions)
-                .map_err(|e| write_err(&e))?;
-        }
-
-        tmp.persist(path).map_err(|e| write_err(&e))?;
-        Ok(())
-    }
-
     /// Returns the number of digits for padding HRID IDs.
     #[must_use]
     pub const fn digits(&self) -> usize {
@@ -224,247 +163,16 @@ impl Config {
     }
 }
 
-const fn default_digits() -> usize {
-    3
-}
-
 /// Metadata describing a requirement kind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct KindMetadata {
     /// Human-readable description of the kind's purpose.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-}
-
-/// The serialized versions of the configuration.
-/// This allows for future changes to the configuration format and to the domain
-/// type without breaking compatibility.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "_version")]
-enum Versions {
-    #[serde(rename = "1")]
-    V1 {
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        allowed_kinds: Vec<AllowedKindEntry>,
-
-        /// The number of digits in the HRID.
-        ///
-        /// Digits are padded to this width with leading zeros.
-        ///
-        /// This is the second component of the HRID.
-        /// For example, '001' (3 digits) or '0001' (4 digits).
-        #[serde(default = "default_digits")]
-        digits: usize,
-
-        /// Deprecated: This field is no longer used but kept for backward
-        /// compatibility
-        #[serde(default, skip_serializing)]
-        allow_invalid: bool,
-
-        #[serde(default)]
-        subfolders_are_namespaces: bool,
-    },
-}
-
-impl From<Versions> for super::Config {
-    fn from(versions: Versions) -> Self {
-        match versions {
-            Versions::V1 {
-                allowed_kinds,
-                digits,
-                allow_invalid: _, // Ignored for backward compatibility
-                subfolders_are_namespaces,
-            } => Self {
-                // Normalize kinds to uppercase on load: HRID kinds are always
-                // uppercase and is_kind_allowed compares exactly, so a
-                // lowercase entry in config.toml would silently reject every
-                // requirement of that kind.
-                allowed_kinds: allowed_kinds
-                    .iter()
-                    .map(|entry| entry.kind().to_uppercase())
-                    .collect(),
-                kind_metadata: allowed_kinds
-                    .into_iter()
-                    .filter_map(AllowedKindEntry::into_metadata)
-                    .map(|(kind, meta)| (kind.to_uppercase(), meta))
-                    .collect(),
-                digits,
-                subfolders_are_namespaces,
-            },
-        }
-    }
-}
-
-impl From<super::Config> for Versions {
-    fn from(config: super::Config) -> Self {
-        let super::Config {
-            allowed_kinds,
-            mut kind_metadata,
-            digits,
-            subfolders_are_namespaces,
-        } = config;
-
-        let serialized_kinds: Vec<AllowedKindEntry> = allowed_kinds
-            .iter()
-            .map(|kind| {
-                kind_metadata.remove(kind).map_or_else(
-                    || AllowedKindEntry::Simple(kind.clone()),
-                    |meta| AllowedKindEntry::Detailed {
-                        kind: kind.clone(),
-                        description: meta.description,
-                    },
-                )
-            })
-            .collect();
-
-        Self::V1 {
-            allowed_kinds: serialized_kinds,
-            digits,
-            allow_invalid: false, // No longer used
-            subfolders_are_namespaces,
-        }
-    }
-}
-
-/// Serialization helper for allowed kinds that supports either bare strings or
-/// inline tables with metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-enum AllowedKindEntry {
-    /// A bare kind identifier, e.g. "USR".
-    Simple(String),
-    /// A kind identifier with optional metadata fields.
-    Detailed {
-        kind: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        description: Option<String>,
-    },
-}
-
-impl AllowedKindEntry {
-    fn kind(&self) -> &str {
-        match self {
-            Self::Simple(kind) | Self::Detailed { kind, .. } => kind,
-        }
-    }
-
-    fn into_metadata(self) -> Option<(String, KindMetadata)> {
-        match self {
-            Self::Simple(_) => None,
-            Self::Detailed { kind, description } => Some((kind, KindMetadata { description })),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
     use super::*;
-
-    #[test]
-    fn load_reads_valid_file() {
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        file.write_all(
-            b"_version = \"1\"\nallowed_kinds = [\"USR\", \"SYS\"]\ndigits = 4\nsubfolders_are_namespaces = true\n",
-        )
-        .unwrap();
-
-        let config = Config::load(file.path()).unwrap();
-
-        assert_eq!(
-            config.allowed_kinds(),
-            &["USR".to_string(), "SYS".to_string()]
-        );
-        assert_eq!(config.digits(), 4);
-        assert!(config.subfolders_are_namespaces);
-    }
-
-    #[test]
-    fn load_missing_file_returns_error() {
-        let tmp = tempfile::tempdir().unwrap();
-        let missing = tmp.path().join("missing.toml");
-
-        let error = Config::load(&missing).unwrap_err();
-        assert!(error.starts_with("Failed to read config file:"));
-    }
-
-    #[test]
-    fn load_invalid_toml_returns_error() {
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        file.write_all(b"_version = \"1\"\ndigits = \"three\"\n")
-            .unwrap();
-
-        let error = Config::load(file.path()).unwrap_err();
-        assert!(error.starts_with("Failed to parse config file:"));
-    }
-
-    #[test]
-    fn load_normalizes_kind_case() {
-        let config: Config = toml::from_str(
-            r#"_version = "1"
-allowed_kinds = ["usr", { kind = "sys", description = "System" }]
-"#,
-        )
-        .unwrap();
-
-        assert_eq!(
-            config.allowed_kinds(),
-            &["USR".to_string(), "SYS".to_string()]
-        );
-        assert!(config.is_kind_allowed("USR"));
-        assert_eq!(
-            config
-                .kind_metadata()
-                .get("SYS")
-                .and_then(|meta| meta.description.as_deref()),
-            Some("System")
-        );
-    }
-
-    #[test]
-    fn save_load_round_trip() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("config.toml");
-
-        let mut config = Config::default();
-        config.add_kind("USR");
-        config.subfolders_are_namespaces = true;
-        config.save(&path).unwrap();
-
-        let loaded = Config::load(&path).unwrap();
-        assert_eq!(loaded, config);
-
-        // The atomic write must not leave temporary files behind.
-        let entries: Vec<_> = std::fs::read_dir(tmp.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        assert_eq!(entries, vec![std::ffi::OsString::from("config.toml")]);
-    }
-
-    #[test]
-    fn load_kinds_with_metadata() {
-        let config: Config = toml::from_str(
-            r#"_version = "1"
-allowed_kinds = [
-  { kind = "USR", description = "User-facing change" },
-  "SYS"
-]
-"#,
-        )
-        .unwrap();
-
-        assert_eq!(
-            config.allowed_kinds(),
-            &["USR".to_string(), "SYS".to_string()]
-        );
-
-        let usr = config.kind_metadata().get("USR").unwrap();
-        assert_eq!(usr.description.as_deref(), Some("User-facing change"));
-
-        assert!(config.kind_metadata().get("SYS").is_none());
-    }
 
     #[test]
     fn set_kind_description_adds_and_removes_metadata() {
@@ -489,42 +197,5 @@ allowed_kinds = [
 
         config.set_kind_description("usr", Some("   ".into()));
         assert!(config.metadata_for_kind("USR").is_none());
-    }
-
-    #[test]
-    fn serialize_round_trip_preserves_kind_metadata() {
-        let mut config = Config::default();
-        config.add_kind("usr");
-        config.set_kind_description("usr", Some("User stories".into()));
-        config.set_kind_description("doc", Some("Documentation".into()));
-
-        let toml = toml::to_string(&config).unwrap();
-        let round_tripped: Config = toml::from_str(&toml).unwrap();
-
-        assert_eq!(
-            round_tripped.allowed_kinds(),
-            &["USR".to_string(), "DOC".to_string()]
-        );
-        assert_eq!(
-            round_tripped
-                .metadata_for_kind("USR")
-                .and_then(|m| m.description.as_deref()),
-            Some("User stories")
-        );
-        assert_eq!(
-            round_tripped
-                .metadata_for_kind("DOC")
-                .and_then(|m| m.description.as_deref()),
-            Some("Documentation")
-        );
-    }
-
-    #[test]
-    fn empty_file_returns_default() {
-        // Tests that deserialising an empty file returns the default
-        // configuration.
-        let expected = Config::default();
-        let actual: Config = toml::from_str(r#"_version = "1""#).unwrap();
-        assert_eq!(actual, expected);
     }
 }

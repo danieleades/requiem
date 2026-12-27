@@ -6,7 +6,7 @@ use nonempty::NonEmpty;
 use uuid::Uuid;
 
 use super::Directory;
-use crate::{Requirement, domain::Hrid};
+use crate::{Requirement, domain::Hrid, storage::MarkdownRequirement};
 
 /// Error type for flush failures.
 #[derive(Debug, thiserror::Error)]
@@ -75,7 +75,8 @@ impl Directory {
         // the flush: skipping the reconciliation phase after a rename would
         // leave two files with the same UUID and wedge the next load.
         for (uuid, requirement, path) in &writes {
-            match requirement.save_to_path(path, digits) {
+            let file = MarkdownRequirement::from(requirement.clone());
+            match file.save_to_path(path, digits) {
                 Ok(()) => {
                     self.dirty.remove(uuid);
                     flushed.push(requirement.hrid().clone());

@@ -6,7 +6,7 @@ use std::{
 };
 
 use super::Directory;
-use crate::domain::{Hrid, requirement::LoadError};
+use crate::{domain::Hrid, storage::LoadError};
 
 /// Result of accepting a suspect link.
 #[derive(Debug)]

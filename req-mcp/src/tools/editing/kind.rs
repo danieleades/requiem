@@ -1,6 +1,9 @@
 //! Add requirement kinds and describe them.
 
-use req_core::domain::hrid::KindString;
+use req_core::{
+    domain::hrid::KindString,
+    storage::{config_path, save_config},
+};
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -64,11 +67,10 @@ pub async fn create_requirement_kind(
                 ));
             }
 
-            let config_path = directory.root().join(".req/config.toml");
-            config.save(&config_path).map_err(|reason| {
+            save_config(directory.root(), &config).map_err(|reason| {
                 McpError::internal_error(
                     "failed to write config.toml",
-                    Some(json!({ "path": config_path, "reason": reason })),
+                    Some(json!({ "path": config_path(directory.root()), "reason": reason })),
                 )
             })?;
 

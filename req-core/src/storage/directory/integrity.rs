@@ -9,7 +9,10 @@ use std::{collections::HashSet, path::PathBuf};
 use uuid::Uuid;
 
 use super::{Directory, DirectoryLoadError, load};
-use crate::domain::{Hrid, TreeInsertError, requirement::LoadError};
+use crate::{
+    domain::{Hrid, TreeInsertError},
+    storage::LoadError,
+};
 
 /// A directory opened despite structural problems.
 pub struct LenientLoad {

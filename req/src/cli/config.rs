@@ -5,7 +5,10 @@ use std::{
     path::Path,
 };
 
-use req_core::Config;
+use req_core::{
+    Config,
+    storage::{load_config, save_config},
+};
 use tracing::instrument;
 
 use crate::cli::terminal::Colorize;
@@ -59,21 +62,14 @@ enum ConfigCommand {
 impl Command {
     #[instrument(skip(out))]
     pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
-        let config_path = root.join(".req/config.toml");
-        let mut config = if config_path.exists() {
-            Config::load(&config_path).map_err(|e| anyhow::anyhow!("{e}"))?
-        } else {
-            Config::default()
-        };
+        let mut config = load_config(root).map_err(anyhow::Error::msg)?;
 
         match self.command {
             ConfigCommand::Show => show(&config, out)?,
             ConfigCommand::Get { key } => get(&config, &key, out)?,
             ConfigCommand::Set { key, value } => {
                 let message = set(&mut config, &key, &value)?;
-                config
-                    .save(&config_path)
-                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                save_config(root, &config).map_err(anyhow::Error::msg)?;
                 writeln!(out, "{}", message.success())?;
                 writeln!(
                     out,

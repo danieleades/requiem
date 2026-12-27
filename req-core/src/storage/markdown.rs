@@ -10,6 +10,7 @@ use std::{
     path::Path,
 };
 
+use super::write_atomically;
 use crate::{
     Requirement,
     domain::{
@@ -120,30 +121,9 @@ impl MarkdownRequirement {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(dir)?;
 
-        // Write to a temporary file in the same directory, then rename it over
-        // the destination. The rename is atomic on both Unix and Windows, so a
-        // crash mid-write can never leave a truncated requirement behind. We
-        // deliberately skip fsync: the threat model is crash-truncation, not
-        // power loss, and these are plain-text files typically tracked in git.
-        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-        self.write(&mut tmp, digits)?;
-
-        // The temp file is created owner-only on Unix and persist replaces
-        // the destination inode, so carry over the destination's existing
-        // permissions (or the conventional 0o644 for new files) to avoid
-        // silently making shared-readable requirement files private.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let permissions = std::fs::metadata(file_path).map_or_else(
-                |_| std::fs::Permissions::from_mode(0o644),
-                |metadata| metadata.permissions(),
-            );
-            tmp.as_file().set_permissions(permissions)?;
-        }
-
-        tmp.persist(file_path).map_err(|e| e.error)?;
-        Ok(())
+        let mut content = Vec::new();
+        self.write(&mut content, digits)?;
+        write_atomically(file_path, &content)
     }
 }
 
