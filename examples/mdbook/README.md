@@ -1,6 +1,14 @@
 # MdBook
 
-Requiem can be used alongside MdBook. Requiem skips the files in `src/` that are not requirements.
+Requiem can be used alongside MdBook. This example has two user requirements (`USR`) and two system requirements (`SYS`). `SYS-002` has both user requirements as parents.
+
+Requiem skips the files in `src/` that are not requirements. One of them, `src/introduction.md`, links to a requirement and embeds another.
+
+## Checking the Requirements
+
+```sh
+req --root src validate
+```
 
 ## Generated Navigation
 
@@ -11,7 +19,7 @@ Requiem can be used alongside MdBook. Requiem skips the files in `src/` that are
 <!-- requiem:summary:end -->
 ```
 
-Regenerate it after adding, renaming, or removing requirements:
+Regenerate it after adding, renaming, retitling or removing requirements:
 
 ```sh
 req --root src export summary
