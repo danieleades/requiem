@@ -181,10 +181,10 @@ Updates the list of requirements in an MdBook `SUMMARY.md`. `--check` changes no
 ### graph
 
 ```
-req graph [HRID...]
+req graph [HRID...] [--ancestors | --descendants]
 ```
 
-Prints the requirements graph in Graphviz DOT format, with arrows from parents to children. With HRIDs, it includes only those requirements, their ancestors and their descendants. To draw it, install [Graphviz](https://graphviz.org) and run `req graph | dot -Tsvg -o graph.svg`.
+Prints the requirements graph in Graphviz DOT format, with arrows from parents to children. With HRIDs, it includes only those requirements, their ancestors and their descendants. Add `--ancestors` or `--descendants` to include only one of the two. To draw it, install [Graphviz](https://graphviz.org) and run `req graph | dot -Tsvg -o graph.svg`.
 
 ### complete
 

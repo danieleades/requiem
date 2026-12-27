@@ -45,3 +45,28 @@ fn graph_shows_missing_parents_without_a_title() {
     assert!(graph.contains(r#""USR-001" -> "SYS-001";"#), "{graph}");
     assert!(!graph.contains(r#""USR-001" [label"#), "{graph}");
 }
+
+#[test]
+fn graph_shows_only_ancestors_or_descendants() {
+    let tmp = TempDir::new().unwrap();
+    write(&tmp, "USR-001.md", &requirement(A, "USR-001", None));
+    let middle = requirement(B, "SYS-001", Some((A, "USR-001")));
+    write(&tmp, "SYS-001.md", &middle);
+    let leaf = requirement(C, "SWR-001", Some((B, "SYS-001")));
+    write(&tmp, "SWR-001.md", &leaf);
+
+    for (flag, shown, hidden) in [
+        ("--ancestors", r#""USR-001" -> "SYS-001";"#, "SWR-001"),
+        ("--descendants", r#""SYS-001" -> "SWR-001";"#, "USR-001"),
+    ] {
+        let graph = req_ok(tmp.path(), &["graph", "SYS-001", flag]);
+        assert!(graph.contains(shown), "{graph}");
+        assert!(!graph.contains(hidden), "{graph}");
+        assert_code(&req(tmp.path(), &["graph", flag]), 2);
+    }
+
+    // A missing parent is an ancestor too.
+    std::fs::remove_file(tmp.path().join("USR-001.md")).unwrap();
+    let graph = req_ok(tmp.path(), &["graph", "SYS-001", "--descendants"]);
+    assert!(!graph.contains("USR-001"), "{graph}");
+}

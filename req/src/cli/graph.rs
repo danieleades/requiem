@@ -22,6 +22,14 @@ pub struct Command {
     /// Only include these requirements, their ancestors and their descendants
     #[arg(value_name = "HRID", value_parser = parse_hrid)]
     hrids: Vec<Hrid>,
+
+    /// Leave out the descendants of the given requirements
+    #[arg(long, requires = "hrids", conflicts_with = "descendants")]
+    ancestors: bool,
+
+    /// Leave out the ancestors of the given requirements
+    #[arg(long, requires = "hrids")]
+    descendants: bool,
 }
 
 impl Command {
@@ -36,8 +44,12 @@ impl Command {
             if directory.find_by_hrid(&hrid).is_none() {
                 anyhow::bail!("Requirement {} not found", hrid.display(digits));
             }
-            included.extend(directory.ancestors_of(&hrid));
-            included.extend(directory.descendants_of(&hrid));
+            if !self.descendants {
+                included.extend(directory.ancestors_of(&hrid));
+            }
+            if !self.ancestors {
+                included.extend(directory.descendants_of(&hrid));
+            }
             included.insert(hrid);
         }
 
@@ -62,7 +74,7 @@ impl Command {
                     Some(parent) => requirements
                         .contains_key(parent.hrid)
                         .then_some(parent.hrid),
-                    None => Some(&stored.hrid),
+                    None => (!self.descendants).then_some(&stored.hrid),
                 })
                 .collect();
             for parent in parents {
