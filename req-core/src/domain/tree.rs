@@ -307,8 +307,8 @@ impl Tree {
         })
     }
 
-    /// The HRID stored in a link is outdated if the parent was renamed on disk,
-    /// and is only used if the parent is missing.
+    /// A parent's current HRID, or the one stored in the link if the parent is
+    /// missing.
     fn current_parent_hrid<'a>(&'a self, parent: Uuid, link: &'a EdgeData) -> &'a Hrid {
         self.hrids.get(&parent).unwrap_or(&link.parent_hrid)
     }

@@ -136,7 +136,8 @@ pub struct Metadata {
 /// Parent requirement metadata stored alongside a requirement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parent {
-    /// Human-readable identifier of the parent requirement.
+    /// Human-readable identifier of the parent requirement. `Tree` returns the
+    /// current one, unless the parent is missing.
     pub hrid: Hrid,
     /// Fingerprint snapshot of the parent requirement.
     pub fingerprint: String,

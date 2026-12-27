@@ -363,10 +363,8 @@ mod tests {
         loaded_dir.update_hrids();
         loaded_dir.flush().unwrap();
 
-        let updated = Directory::new(dir.root.clone()).unwrap();
-        let (_, parent_ref) = &updated.find_by_hrid(child.hrid()).unwrap().parents[0];
-
-        assert_eq!(&parent_ref.hrid, parent.hrid());
+        let updated = std::fs::read_to_string(path).unwrap();
+        assert!(updated.contains("hrid: P-001"), "{updated}");
     }
 
     #[test]
