@@ -2,6 +2,6 @@
 authors = ["daniel eades"]
 language = "en"
 src = "src"
-title = "mdbook example"
+title = "MdBook Example"
 
 [preprocessor.yml-header]

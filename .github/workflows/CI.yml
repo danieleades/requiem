@@ -144,3 +144,9 @@ jobs:
         run: cargo run --bin req -- -r docs/src/requirements status
       - name: Check mdBook navigation is up to date
         run: cargo run --bin req -- -r docs/src/requirements export summary --file docs/src/SUMMARY.md --check
+      - name: Check mdBook example
+        run: |
+          cargo run --bin req -- -r examples/mdbook/src validate
+          cargo run --bin req -- -r examples/mdbook/src export summary --check
+      - name: Check Sphinx example
+        run: cargo run --bin req -- -r examples/sphinx/requirements validate
