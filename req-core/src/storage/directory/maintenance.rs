@@ -131,15 +131,15 @@ impl Directory {
     pub fn check_path_drift(&self) -> Vec<(Hrid, PathBuf, PathBuf)> {
         let mut misplaced = Vec::new();
 
-        for req in self.tree.iter() {
-            let canonical = self.canonical_path_for(req.hrid);
+        for (uuid, hrid) in self.tree.hrids() {
+            let canonical = self.canonical_path_for(hrid);
 
-            if let Some(current) = self.paths.get(req.uuid) {
+            if let Some(current) = self.paths.get(&uuid) {
                 // Simple comparison - if paths differ, it's misplaced
                 // We compare the actual paths, not canonicalized, because we
                 // want to detect when a file is not at its canonical location
                 if current != &canonical {
-                    misplaced.push((req.hrid.clone(), current.clone(), canonical));
+                    misplaced.push((hrid.clone(), current.clone(), canonical));
                 }
             }
         }

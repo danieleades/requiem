@@ -104,6 +104,12 @@ impl Directory {
             .map(PathBuf::as_path)
     }
 
+    /// Returns the HRID of every requirement, which is cheaper than
+    /// [`Self::requirements`].
+    pub fn hrids(&self) -> impl Iterator<Item = &Hrid> + '_ {
+        self.tree.hrids().map(|(_, hrid)| hrid)
+    }
+
     /// Returns an iterator over all requirements stored in the directory.
     pub fn requirements(&'_ self) -> impl Iterator<Item = RequirementView<'_>> + '_ {
         self.tree.iter()
