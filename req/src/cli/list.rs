@@ -9,6 +9,7 @@
 
 use std::{
     io::{BufWriter, Write},
+    mem::ManuallyDrop,
     path::PathBuf,
 };
 
@@ -165,7 +166,8 @@ impl List {
     }
 
     fn write_to(&self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
-        let directory = Directory::new(root)?;
+        // Freeing a large store delays the exit.
+        let directory = ManuallyDrop::new(Directory::new(root)?);
         let digits = directory.config().digits();
         let entries = Entries::collect(&directory);
         let filters = Filters::new(self)?;

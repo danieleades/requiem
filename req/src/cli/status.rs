@@ -3,6 +3,7 @@
 use std::{
     collections::BTreeMap,
     io::{self, Write},
+    mem::ManuallyDrop,
     path::PathBuf,
 };
 
@@ -45,7 +46,8 @@ struct Summary {
 impl Command {
     #[instrument(level = "debug", skip(self, out))]
     pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
-        let directory = Directory::new(root)?;
+        // Freeing a large store delays the exit.
+        let directory = ManuallyDrop::new(Directory::new(root)?);
 
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
         for hrid in directory.hrids() {
