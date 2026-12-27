@@ -121,7 +121,7 @@ impl Directory {
     /// - requirements have duplicate UUIDs or HRIDs, or disallowed kinds
     /// - the parent links form a cycle
     pub fn new(root: PathBuf) -> Result<Self, DirectoryLoadError> {
-        let directory = load(root)?.into_strict()?;
+        let directory = load(root, |_| {})?.into_strict()?;
 
         let cycles = integrity::normalized_cycles(&directory);
         if cycles.is_empty() {
@@ -143,7 +143,7 @@ impl Directory {
     ///
     /// Returns an error in the same cases as [`Self::new`], except for cycles.
     pub fn new_allowing_cycles(root: PathBuf) -> Result<Self, DirectoryLoadError> {
-        load(root)?.into_strict()
+        load(root, |_| {})?.into_strict()
     }
 }
 
@@ -190,21 +190,36 @@ impl Loaded {
     }
 }
 
+/// The number of files read in parallel before reporting any problems.
+const BATCH_SIZE: usize = 2048;
+
 /// Read every requirement below the root, collecting problems with individual
 /// files rather than failing on them.
-pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
+///
+/// `on_unparseable` is called during the read, in path order.
+pub(super) fn load(
+    root: PathBuf,
+    mut on_unparseable: impl FnMut(&UnparseableFile),
+) -> Result<Loaded, DirectoryLoadError> {
     let config = load_config(&root).map_err(DirectoryLoadError::InvalidConfig)?;
-    let results: Vec<_> = collect_markdown_paths(&root)?
-        .par_iter()
-        .map(|path| load_requirement(path))
-        .collect();
+    let files = collect_markdown_paths(&root)?;
 
-    let mut requirements = Vec::with_capacity(results.len());
+    let mut requirements = Vec::with_capacity(files.len());
     let mut unparseable = Vec::new();
-    for result in results {
-        match result {
-            Ok(requirement) => requirements.extend(requirement),
-            Err(file) => unparseable.push(file),
+    // Batches keep the reports both prompt and in order.
+    for batch in files.chunks(BATCH_SIZE) {
+        let results: Vec<_> = batch
+            .par_iter()
+            .map(|path| load_requirement(path))
+            .collect();
+        for result in results {
+            match result {
+                Ok(requirement) => requirements.extend(requirement),
+                Err(file) => {
+                    on_unparseable(&file);
+                    unparseable.push(file);
+                }
+            }
         }
     }
 

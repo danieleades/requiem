@@ -112,6 +112,8 @@ Reports every problem found, with how to resolve it. By default all checks run; 
 - `links` — circular dependencies, parents that do not exist, and stale parent HRIDs
 - `suspect` — parents that changed since the link was last reviewed
 
+Files that cannot be parsed are listed as they are found, and other problems once every requirement is loaded. With `--output json` everything is printed together at the end.
+
 Markdown files without a `_version` in their frontmatter are [not requirements](../configuration/directory-structure.md#other-markdown-files), so they are not checked.
 
 A link to a requirement whose own file has a structural problem is not reported as broken. Resolve structural problems first, then validate again.

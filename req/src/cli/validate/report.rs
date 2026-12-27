@@ -16,8 +16,6 @@ impl Validate {
         checks: &[CheckType],
         out: &mut impl Write,
     ) -> io::Result<()> {
-        writeln!(out, "Validating repository...\n")?;
-
         if checks.contains(&CheckType::Structure) {
             if result.structure.is_empty() {
                 writeln!(
@@ -222,14 +220,29 @@ fn structure_json(issue: &StructureIssue) -> serde_json::Value {
     value
 }
 
-/// List every issue, grouped by check, with how to resolve it.
+pub(super) fn write_structure_issue(
+    issue: &StructureIssue,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(out, "{}", issue.path.display())?;
+    writeln!(out, "  ✗ {}", issue.reason)?;
+    writeln!(out, "  → {}", issue.guidance)
+}
+
+/// List the issues found after loading, grouped by check, with how to resolve
+/// them.
 fn write_details(result: &ValidationResult, out: &mut impl Write) -> io::Result<()> {
-    if !result.structure.is_empty() {
+    // Invalid files were listed while loading.
+    let mut structure = result
+        .structure
+        .iter()
+        .filter(|issue| !matches!(issue.kind, StructureIssueKind::InvalidFile))
+        .peekable();
+    if structure.peek().is_some() {
         writeln!(out, "\n[Structure Issues]")?;
-        for issue in &result.structure {
-            writeln!(out, "\n{}", issue.path.display())?;
-            writeln!(out, "  ✗ {}", issue.reason)?;
-            writeln!(out, "  → {}", issue.guidance)?;
+        for issue in structure {
+            writeln!(out)?;
+            write_structure_issue(issue, out)?;
         }
     }
 
