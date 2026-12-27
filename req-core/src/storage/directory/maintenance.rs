@@ -126,7 +126,8 @@ impl Directory {
     /// Check which requirements are in non-canonical locations.
     ///
     /// Returns a list of (HRID, `current_path`, `canonical_path`) tuples for
-    /// requirements that are not stored at their canonical location.
+    /// requirements that are not stored at their canonical location, sorted by
+    /// HRID.
     #[must_use]
     pub fn check_path_drift(&self) -> Vec<(Hrid, PathBuf, PathBuf)> {
         let mut misplaced = Vec::new();
@@ -144,6 +145,7 @@ impl Directory {
             }
         }
 
+        misplaced.sort();
         misplaced
     }
 
