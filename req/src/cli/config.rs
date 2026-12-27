@@ -136,8 +136,8 @@ fn set(config: &mut Config, key: &str, value: &str) -> anyhow::Result<String> {
             let digits = value
                 .parse()
                 .ok()
-                .filter(|digits| (1..=20).contains(digits))
-                .ok_or_else(|| anyhow::anyhow!("Value must be a number from 1 to 20"))?;
+                .filter(|digits| (1..=9).contains(digits))
+                .ok_or_else(|| anyhow::anyhow!("Value must be a number from 1 to 9"))?;
             config.set_digits(digits);
             Ok(format!("Digits: {digits}"))
         }
