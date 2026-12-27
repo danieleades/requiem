@@ -1,4 +1,4 @@
-//! Adding, updating, linking, renaming, moving, and deleting requirements.
+//! Adding, updating, linking, renaming and moving requirements.
 
 use std::{
     collections::BTreeSet,
@@ -9,8 +9,7 @@ use super::{Directory, load::lexical_absolute};
 use crate::{
     Requirement,
     domain::{
-        Hrid, LinkRequirementError, RemoveRequirementError, RenameError, RequirementView,
-        UnlinkRequirementError,
+        Hrid, LinkRequirementError, RenameError, RequirementView, UnlinkRequirementError,
         hrid::{KindString, NamespaceSegment},
     },
     storage::markdown::trim_empty_lines,
@@ -52,38 +51,6 @@ pub enum UpdateRequirementError {
     /// The new title spans multiple lines, which the heading cannot store.
     #[error("Title must be a single line")]
     MultilineTitle,
-}
-
-/// Error type for deleting requirements.
-#[derive(Debug, thiserror::Error)]
-pub enum DeleteRequirementError {
-    /// The requirement was not found.
-    #[error("Requirement {} not found", .hrid.display(*.digits))]
-    NotFound {
-        /// The HRID that was looked up.
-        hrid: Hrid,
-        /// The configured number of digits, used to display the HRID.
-        digits: usize,
-    },
-
-    /// The requirement still has children, so it cannot be deleted without
-    /// orphaning them.
-    #[error(
-        "Cannot delete {}: requirement has {child_count} children",
-        .hrid.display(*.digits)
-    )]
-    HasChildren {
-        /// The HRID of the requirement that was not deleted.
-        hrid: Hrid,
-        /// The number of children the requirement has.
-        child_count: usize,
-        /// The configured number of digits, used to display the HRID.
-        digits: usize,
-    },
-
-    /// The requirement could not be removed from the tree.
-    #[error(transparent)]
-    Remove(#[from] RemoveRequirementError),
 }
 
 /// Error type for renaming requirements.
@@ -396,145 +363,6 @@ impl Directory {
         );
 
         Ok(())
-    }
-
-    /// Delete a requirement from the directory.
-    ///
-    /// This removes the requirement from the tree and marks it for deletion
-    /// from disk. The requirement must not have any children, or this will
-    /// fail.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the requirement does not exist or has children.
-    pub fn delete_requirement(&mut self, hrid: &Hrid) -> Result<(), DeleteRequirementError> {
-        // Find the requirement
-        let Some(view) = self.tree.find_by_hrid(hrid) else {
-            return Err(DeleteRequirementError::NotFound {
-                hrid: hrid.clone(),
-                digits: self.config.digits(),
-            });
-        };
-
-        // Check if it has children
-        if !view.children.is_empty() {
-            return Err(DeleteRequirementError::HasChildren {
-                hrid: hrid.clone(),
-                child_count: view.children.len(),
-                digits: self.config.digits(),
-            });
-        }
-
-        let uuid = *view.uuid;
-
-        // Remove from tree
-        self.tree.remove_requirement(uuid)?;
-
-        // Mark file for deletion
-        if let Some(path) = self.paths.remove(&uuid) {
-            self.deletions.insert(path);
-        }
-
-        Ok(())
-    }
-
-    /// Delete a requirement and unlink it from all children.
-    ///
-    /// This removes the requirement from the tree and marks it for deletion
-    /// from disk. All children will have this requirement removed from
-    /// their parent list.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the requirement doesn't exist.
-    pub fn delete_and_orphan(&mut self, hrid: &Hrid) -> Result<(), DeleteRequirementError> {
-        // Find the requirement
-        let Some(view) = self.tree.find_by_hrid(hrid) else {
-            return Err(DeleteRequirementError::NotFound {
-                hrid: hrid.clone(),
-                digits: self.config.digits(),
-            });
-        };
-
-        let uuid = *view.uuid;
-
-        // Collect children UUIDs before removing
-        let children = view.children;
-
-        // Remove from tree (this also removes edges)
-        self.tree.remove_requirement(uuid)?;
-
-        // Mark children as dirty since their parent lists changed
-        for child_uuid in children {
-            self.mark_dirty(child_uuid);
-        }
-
-        // Mark file for deletion
-        if let Some(path) = self.paths.remove(&uuid) {
-            self.deletions.insert(path);
-        }
-
-        Ok(())
-    }
-
-    /// Find all descendants that would become orphans if this requirement were
-    /// deleted.
-    ///
-    /// Returns a list of HRIDs for requirements that would have no parents if
-    /// the given requirement (and its orphaned descendants) were deleted.
-    /// This implements smart cascade deletion logic.
-    #[must_use]
-    pub fn find_orphaned_descendants(&self, hrid: &Hrid) -> Vec<Hrid> {
-        use std::collections::{HashSet, VecDeque};
-
-        let Some(view) = self.tree.find_by_hrid(hrid) else {
-            return vec![];
-        };
-
-        let mut to_delete = HashSet::new();
-        to_delete.insert(*view.uuid);
-
-        let mut queue = VecDeque::new();
-        queue.push_back(*view.uuid);
-
-        // BFS to find all descendants that would be orphaned
-        while let Some(current_uuid) = queue.pop_front() {
-            let Some(current_view) = self.tree.requirement(current_uuid) else {
-                continue;
-            };
-
-            for &child_uuid in &current_view.children {
-                // Skip if we're already planning to delete this child
-                if to_delete.contains(&child_uuid) {
-                    continue;
-                }
-
-                // Count how many parents this child has that we're NOT deleting
-                let Some(child_view) = self.tree.requirement(child_uuid) else {
-                    continue;
-                };
-
-                let remaining_parents = child_view
-                    .parents
-                    .iter()
-                    .filter(|p| !to_delete.contains(&p.0))
-                    .count();
-
-                // If this child would have no parents left, it's orphaned
-                if remaining_parents == 0 {
-                    to_delete.insert(child_uuid);
-                    queue.push_back(child_uuid);
-                }
-            }
-        }
-
-        // Convert to HRIDs and return in deterministic order
-        let mut result: Vec<_> = to_delete
-            .into_iter()
-            .filter_map(|uuid| self.tree.hrid(uuid).cloned())
-            .collect();
-        result.sort();
-        result
     }
 
     /// Renames a requirement by changing its HRID.
@@ -1106,35 +934,6 @@ mod tests {
         .unwrap();
         let dir = Directory::new(tmp.path().to_path_buf()).unwrap();
         (tmp, dir)
-    }
-
-    #[test]
-    fn delete_requirement_errors() {
-        let (_tmp, mut dir) = setup_directory_with_config("digits = 4");
-        let parent = dir.add_requirement("SYS", "# Parent".to_string()).unwrap();
-        let child = dir.add_requirement("USR", "# Child".to_string()).unwrap();
-        dir.link_requirement(child.hrid(), parent.hrid()).unwrap();
-
-        // Messages use the configured digits, not a hardcoded width.
-        let error = dir.delete_requirement(parent.hrid()).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "Cannot delete SYS-0001: requirement has 1 children"
-        );
-        assert!(matches!(
-            error,
-            DeleteRequirementError::HasChildren { child_count: 1, .. }
-        ));
-
-        let missing: Hrid = "REQ-999".parse().unwrap();
-        for result in [
-            dir.delete_requirement(&missing),
-            dir.delete_and_orphan(&missing),
-        ] {
-            let error = result.unwrap_err();
-            assert_eq!(error.to_string(), "Requirement REQ-0999 not found");
-            assert!(matches!(error, DeleteRequirementError::NotFound { .. }));
-        }
     }
 
     #[test]

@@ -1,12 +1,14 @@
 //! The `req delete` command: delete a requirement.
 
 use std::{
-    collections::BTreeSet,
     io::{self, Write},
     path::PathBuf,
 };
 
-use req_core::{Directory, Hrid};
+use req_core::{
+    Directory, Hrid,
+    storage::directory::{DeleteMode, DeleteRequirementError},
+};
 use tracing::instrument;
 
 use crate::cli::{parse_hrid, prompt_to_proceed, terminal::Colorize};
@@ -42,57 +44,48 @@ impl Command {
         let mut directory = Directory::new(root)?;
         let digits = directory.config().digits();
 
-        // Find the requirement
-        let Some(req) = directory.find_by_hrid(&self.hrid) else {
-            anyhow::bail!("Requirement {} not found", self.hrid.display(digits));
-        };
-
-        let hrid = req.hrid.clone();
-        let children = directory.children_of(&hrid);
-
-        if !children.is_empty() && !self.cascade && !self.orphan {
-            writeln!(io::stderr(), "{} has children:", hrid.display(digits))?;
-            for child in &children {
-                writeln!(io::stderr(), "  • {}", child.display(digits))?;
-            }
-            writeln!(
-                io::stderr(),
-                "\n{}",
-                "Use --cascade to delete with orphaned descendants, or --orphan to unlink children"
-                    .dim()
-            )?;
-            anyhow::bail!("Cannot delete requirement with children");
-        }
-
-        let to_delete = if self.cascade {
-            directory.find_orphaned_descendants(&hrid)
+        let mode = if self.cascade {
+            DeleteMode::Cascade
+        } else if self.orphan {
+            DeleteMode::Orphan
         } else {
-            vec![hrid]
+            DeleteMode::Refuse
+        };
+        let deletion = match directory.plan_deletion(&self.hrid, mode) {
+            Err(DeleteRequirementError::HasChildren { hrid, children, .. }) => {
+                writeln!(io::stderr(), "{} has children:", hrid.display(digits))?;
+                for child in &children {
+                    writeln!(io::stderr(), "  • {}", child.display(digits))?;
+                }
+                writeln!(
+                    io::stderr(),
+                    "\n{}",
+                    "Use --cascade to delete with orphaned descendants, or --orphan to unlink \
+                     children"
+                        .dim()
+                )?;
+                anyhow::bail!("Cannot delete requirement with children");
+            }
+            result => result?,
         };
 
         if self.dry_run || !self.yes {
-            let to_unlink: BTreeSet<Hrid> = to_delete
-                .iter()
-                .flat_map(|hrid| directory.children_of(hrid))
-                .filter(|child| !to_delete.contains(child))
-                .collect();
-
             let verb = if self.dry_run { "Would" } else { "Will" };
             writeln!(out, "{verb} delete:")?;
-            for hrid in &to_delete {
+            for hrid in &deletion.deleted {
                 writeln!(out, "  • {}", hrid.display(digits))?;
             }
-            if !to_unlink.is_empty() {
+            if !deletion.unlinked.is_empty() {
                 writeln!(out, "\n{verb} keep, but unlink from deleted parents:")?;
-                for hrid in &to_unlink {
+                for hrid in &deletion.unlinked {
                     writeln!(out, "  • {}", hrid.display(digits))?;
                 }
             }
             writeln!(
                 out,
                 "\nTotal: {} to delete, {} to unlink",
-                to_delete.len(),
-                to_unlink.len()
+                deletion.deleted.len(),
+                deletion.unlinked.len()
             )?;
         }
         if self.dry_run {
@@ -102,16 +95,13 @@ impl Command {
             prompt_to_proceed()?;
         }
 
-        // Unlinking the children first allows deleting in any order.
-        for hrid in &to_delete {
-            directory.delete_and_orphan(hrid)?;
-        }
+        directory.delete(&deletion)?;
         directory.flush()?;
 
         writeln!(
             out,
             "{}",
-            format!("✅ Deleted {} requirement(s)", to_delete.len()).success()
+            format!("✅ Deleted {} requirement(s)", deletion.deleted.len()).success()
         )?;
         Ok(())
     }
