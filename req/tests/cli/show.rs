@@ -110,3 +110,29 @@ fn renamed_parent_is_shown_by_its_current_hrid() {
         assert!(!output.contains("USR-009"), "{args:?}: {output}");
     }
 }
+
+#[test]
+fn metadata_is_shown_once_wherever_the_file_is() {
+    let tmp = store();
+    let expected = req_ok(tmp.path(), &["show", "SYS-001"]);
+    assert_eq!(expected.matches("UUID:").count(), 1, "{expected}");
+
+    fs::rename(tmp.path().join("SYS-001.md"), tmp.path().join("moved.md")).unwrap();
+    let output = req_ok(tmp.path(), &["show", "SYS-001"]);
+    assert_eq!(output.replace("moved.md", "SYS-001.md"), expected);
+}
+
+#[test]
+fn metadata_is_shown_before_a_load_error() {
+    let tmp = store();
+    write(&tmp, "USR-002.md", "---\n_version: '1'\n---\n");
+    let output = req(tmp.path(), &["show", "SYS-001"]);
+    assert_code(&output, 1);
+    assert!(stdout(&output).contains(B), "{output:?}");
+    assert!(!stdout(&output).contains("Parents"), "{output:?}");
+    assert!(stderr(&output).contains("USR-002.md"), "{output:?}");
+
+    let json = req(tmp.path(), &["show", "SYS-001", "--output", "json"]);
+    assert_code(&json, 1);
+    assert_eq!(stdout(&json), "");
+}

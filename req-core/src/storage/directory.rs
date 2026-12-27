@@ -37,7 +37,7 @@ pub use flush::FlushError;
 pub use integrity::{
     DisallowedKind, DuplicateRequirement, LenientLoad, LoadProblems, UnparseableFile,
 };
-pub use load::DirectoryLoadError;
+pub use load::{DirectoryLoadError, Preview};
 pub use maintenance::{AcceptResult, AcceptSuspectLinkError, SyncPathsError};
 
 /// A filesystem backed store of requirements.

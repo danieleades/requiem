@@ -137,6 +137,8 @@ req show <HRID> [--with-content] [--edit] [--output pretty|json|markdown|raw]
 
 Displays a requirement's metadata, parents and children. `--with-content` adds the body, `--output raw` prints the file, and `--edit` opens it in `$EDITOR`.
 
+In a large repository, the metadata appears first and the links follow once every requirement is loaded. If loading then fails, the command still exits with `1`.
+
 ### init
 
 ```

@@ -2,13 +2,15 @@
 
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process,
 };
 
 use clap::Parser;
-use req_core::{Directory, Hrid};
+use jiff::Timestamp;
+use req_core::{Directory, Hrid, domain::requirement::Content, storage::directory::Preview};
 use tracing::instrument;
+use uuid::Uuid;
 
 use super::terminal::Colorize;
 
@@ -44,6 +46,34 @@ enum OutputFormat {
 impl Show {
     #[instrument(level = "debug", skip(self, out))]
     pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+        // Loading a large store takes seconds, so show what one file holds
+        // first.
+        let preview = if self.edit || !matches!(self.output, OutputFormat::Pretty) {
+            None
+        } else {
+            Directory::preview(&root, &self.hrid)
+        };
+        if let Some(Preview {
+            requirement,
+            path,
+            config,
+        }) = &preview
+        {
+            let uuid = requirement.uuid();
+            let created = requirement.metadata.created;
+            let content = &requirement.content;
+            write_header(
+                &self.hrid,
+                uuid,
+                created,
+                content,
+                Some(path),
+                config.digits(),
+                out,
+            )?;
+            out.flush()?;
+        }
+
         let directory = Directory::new(root)?;
         let digits = directory.config().digits();
 
@@ -59,7 +89,21 @@ impl Show {
 
         // Display based on output format
         match self.output {
-            OutputFormat::Pretty => self.output_pretty(&directory, &req, digits, out)?,
+            OutputFormat::Pretty => {
+                let path = directory.path_for(req.hrid);
+                if preview.is_none_or(|preview| Some(preview.path.as_path()) != path) {
+                    write_header(
+                        req.hrid,
+                        *req.uuid,
+                        *req.created,
+                        req.content,
+                        path,
+                        digits,
+                        out,
+                    )?;
+                }
+                self.output_links_and_content(&directory, &req, digits, out)?;
+            }
             OutputFormat::Json => self.output_json(&directory, &req, digits, out)?,
             OutputFormat::Markdown => self.output_markdown(&directory, &req, out)?,
             OutputFormat::Raw => Self::output_raw(&directory, &self.hrid, out)?,
@@ -68,40 +112,13 @@ impl Show {
         Ok(())
     }
 
-    fn output_pretty(
+    fn output_links_and_content(
         &self,
         directory: &Directory,
         req: &req_core::RequirementView,
         digits: usize,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        // Header
-        writeln!(out, "# {}", req.hrid.display(digits))?;
-        writeln!(out, "{}\n", req.content.title)?;
-
-        // Metadata
-        writeln!(out, "{}", "Metadata".dim())?;
-        writeln!(out, "  Kind:      {}", req.hrid.kind())?;
-        let ns = req.hrid.namespace();
-        if !ns.is_empty() {
-            writeln!(out, "  Namespace: {}", ns.join("-"))?;
-        }
-        writeln!(out, "  UUID:      {}", req.uuid)?;
-        writeln!(out, "  Created:   {}", req.created)?;
-
-        // File path
-        if let Some(path) = directory.path_for(req.hrid) {
-            writeln!(out, "  Path:      {}", path.display())?;
-        }
-
-        // Tags
-        if !req.content.tags.is_empty() {
-            writeln!(out, "\n{}", "Tags".dim())?;
-            for tag in &req.content.tags {
-                writeln!(out, "  • {tag}")?;
-            }
-        }
-
         // Parents
         if !req.parents.is_empty() {
             writeln!(out, "\n{}", "Parents".dim())?;
@@ -286,4 +303,44 @@ impl Show {
 
         Ok(())
     }
+}
+
+/// Write the part of the pretty output that doesn't depend on other
+/// requirements.
+fn write_header(
+    hrid: &Hrid,
+    uuid: Uuid,
+    created: Timestamp,
+    content: &Content,
+    path: Option<&Path>,
+    digits: usize,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    // Header
+    writeln!(out, "# {}", hrid.display(digits))?;
+    writeln!(out, "{}\n", content.title)?;
+
+    // Metadata
+    writeln!(out, "{}", "Metadata".dim())?;
+    writeln!(out, "  Kind:      {}", hrid.kind())?;
+    let ns = hrid.namespace();
+    if !ns.is_empty() {
+        writeln!(out, "  Namespace: {}", ns.join("-"))?;
+    }
+    writeln!(out, "  UUID:      {uuid}")?;
+    writeln!(out, "  Created:   {created}")?;
+
+    // File path
+    if let Some(path) = path {
+        writeln!(out, "  Path:      {}", path.display())?;
+    }
+
+    // Tags
+    if !content.tags.is_empty() {
+        writeln!(out, "\n{}", "Tags".dim())?;
+        for tag in &content.tags {
+            writeln!(out, "  • {tag}")?;
+        }
+    }
+    Ok(())
 }
