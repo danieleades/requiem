@@ -21,36 +21,15 @@ pub(super) struct FrontMatter {
 }
 
 /// A parent requirement reference in the serialized format.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
-pub struct Parent {
+#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
+pub(super) struct Parent {
     pub(super) uuid: Uuid,
     pub(super) fingerprint: String,
-    #[serde(
-        serialize_with = "hrid_as_string",
-        deserialize_with = "hrid_from_string"
-    )]
+    #[serde(deserialize_with = "hrid_from_string")]
     pub(super) hrid: Hrid,
 }
 
-/// Serialize an HRID as a string.
-///
-/// # Errors
-///
-/// Returns an error if serialization fails.
-pub fn hrid_as_string<S>(hrid: &Hrid, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    // Use default 3-digit formatting for frontmatter serialization
-    serializer.serialize_str(&hrid.display(3).to_string())
-}
-
-/// Deserialize an HRID from a string.
-///
-/// # Errors
-///
-/// Returns an error if the string cannot be parsed as a valid HRID.
-pub fn hrid_from_string<'de, D>(deserializer: D) -> Result<Hrid, D::Error>
+fn hrid_from_string<'de, D>(deserializer: D) -> Result<Hrid, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -58,26 +37,49 @@ where
     Hrid::try_from(s.as_str()).map_err(serde::de::Error::custom)
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+/// The YAML that can be read.
+#[derive(Debug, Deserialize)]
 #[serde(tag = "_version")]
-enum FrontMatterVersion {
+enum ReadFrontMatter {
     #[serde(rename = "1")]
     V1 {
         uuid: Uuid,
         created: Timestamp,
-        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        #[serde(default)]
         tags: BTreeSet<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(default)]
         parents: Vec<Parent>,
-        #[serde(flatten, skip_serializing)]
+        #[serde(flatten)]
         unknown: Mapping,
     },
+}
+
+/// The YAML that is written, except for the unrecognised fields.
+#[derive(Debug, Serialize)]
+#[serde(tag = "_version")]
+enum WriteFrontMatter<'a> {
+    #[serde(rename = "1")]
+    V1 {
+        uuid: Uuid,
+        created: Timestamp,
+        #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+        tags: &'a BTreeSet<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        parents: Vec<WriteParent<'a>>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+struct WriteParent<'a> {
+    uuid: Uuid,
+    fingerprint: &'a str,
+    hrid: String,
 }
 
 impl FrontMatter {
     /// Parse the YAML between the frontmatter delimiters.
     pub(super) fn from_yaml(yaml: &str) -> Result<Self, yaml_serde::Error> {
-        let FrontMatterVersion::V1 {
+        let ReadFrontMatter::V1 {
             uuid,
             created,
             tags,
@@ -101,13 +103,21 @@ impl FrontMatter {
     }
 
     /// Serialize to YAML, with the unrecognised fields last.
-    pub(super) fn to_yaml(&self) -> Result<String, yaml_serde::Error> {
-        let mut yaml = yaml_serde::to_string(&FrontMatterVersion::V1 {
+    pub(super) fn to_yaml(&self, digits: usize) -> Result<String, yaml_serde::Error> {
+        let parents = self
+            .parents
+            .iter()
+            .map(|parent| WriteParent {
+                uuid: parent.uuid,
+                fingerprint: &parent.fingerprint,
+                hrid: parent.hrid.display(digits).to_string(),
+            })
+            .collect();
+        let mut yaml = yaml_serde::to_string(&WriteFrontMatter::V1 {
             uuid: self.uuid,
             created: self.created,
-            tags: self.tags.clone(),
-            parents: self.parents.clone(),
-            unknown: Mapping::new(),
+            tags: &self.tags,
+            parents,
         })?;
         yaml.push_str(&self.extra_fields);
         Ok(yaml)
@@ -173,7 +183,7 @@ mod tests {
             parents,
             extra_fields: "owner: alice\n".to_string(),
         };
-        let yaml = frontmatter.to_yaml().unwrap();
+        let yaml = frontmatter.to_yaml(3).unwrap();
 
         assert_eq!(FrontMatter::from_yaml(&yaml).unwrap(), frontmatter);
     }
@@ -182,7 +192,7 @@ mod tests {
                          2025-07-14T07:15:00Z\n";
 
     fn rewrite(yaml: &str) -> String {
-        FrontMatter::from_yaml(yaml).unwrap().to_yaml().unwrap()
+        FrontMatter::from_yaml(yaml).unwrap().to_yaml(3).unwrap()
     }
 
     #[test]

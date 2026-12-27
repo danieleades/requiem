@@ -23,8 +23,7 @@ mod content;
 mod frontmatter;
 
 pub(crate) use content::{parse_content, trim_empty_lines};
-use frontmatter::FrontMatter;
-pub use frontmatter::{Parent, hrid_as_string, hrid_from_string};
+use frontmatter::{FrontMatter, Parent};
 
 /// A requirement serialized in markdown format with YAML frontmatter.
 #[derive(Debug, Clone)]
@@ -39,7 +38,7 @@ impl MarkdownRequirement {
     fn write<W: Write>(&self, writer: &mut W, digits: usize) -> io::Result<()> {
         let frontmatter = self
             .frontmatter
-            .to_yaml()
+            .to_yaml(digits)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
         // Construct the heading with HRID and title
