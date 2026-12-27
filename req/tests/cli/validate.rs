@@ -227,3 +227,22 @@ fn fix_still_repairs_undamaged_repositories() {
     assert_eq!(snapshot(&tmp)[0].0, "USR-001.md");
     serde_json::from_slice::<Value>(&output.stdout).unwrap();
 }
+
+#[test]
+fn misplaced_files_are_listed_by_hrid() {
+    let tmp = store("");
+    for id in 1..=9 {
+        let uuid = format!("00000000-0000-4000-8000-00000000000{id}");
+        let hrid = format!("USR-00{id}");
+        write(
+            &tmp,
+            &format!("{}.md", 9 - id),
+            &requirement(&uuid, &hrid, None),
+        );
+    }
+    let report = validate_json(&tmp, 2);
+    let paths = report["issues"]["paths"].as_array().unwrap();
+    let hrids: Vec<_> = paths.iter().map(|issue| issue["hrid"].as_str()).collect();
+    assert_eq!(hrids.len(), 9);
+    assert!(hrids.is_sorted(), "{hrids:?}");
+}
