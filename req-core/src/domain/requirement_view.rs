@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use uuid::Uuid;
 
 use crate::{
@@ -25,7 +25,7 @@ pub struct RequirementView<'a> {
     /// The requirement's HRID.
     pub hrid: &'a Hrid,
     /// When the requirement was created.
-    pub created: &'a DateTime<Utc>,
+    pub created: &'a Timestamp,
     /// The requirement's title.
     pub title: &'a str,
     /// The requirement's body content.

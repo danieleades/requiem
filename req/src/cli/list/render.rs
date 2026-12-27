@@ -59,7 +59,7 @@ impl ListColumn {
             Self::Children => join_links(&entry.children),
             Self::Tags => entry.tags.join(", "),
             Self::Path => entry.path.display().to_string(),
-            Self::Created => entry.created.to_rfc3339(),
+            Self::Created => entry.created.to_string(),
         }
     }
 }
@@ -415,7 +415,7 @@ mod tests {
                     "children": "SYS-002, SYS-003",
                     "tags": "core",
                     "path": "SYS-001.md",
-                    "created": "2024-01-04T00:00:00+00:00",
+                    "created": "2024-01-04T00:00:00Z",
                 },
                 {
                     "hrid": "SYSTEM-AUTH-USR-007",
@@ -425,7 +425,7 @@ mod tests {
                     "parents": "SYS-002",
                     "tags": "Security, UI",
                     "path": "system/auth/USR-007.md",
-                    "created": "2024-01-01T00:00:00+00:00",
+                    "created": "2024-01-01T00:00:00Z",
                 },
             ])
         );

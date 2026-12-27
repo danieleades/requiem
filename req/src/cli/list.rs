@@ -284,7 +284,6 @@ impl List {
 mod fixtures {
     use std::path::PathBuf;
 
-    use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
     use super::{
@@ -307,9 +306,7 @@ mod fixtures {
             title: title.to_string(),
             tags: tags.iter().map(ToString::to_string).collect(),
             // Newest first, unlike the order of the HRIDs.
-            created: Utc
-                .with_ymd_and_hms(2024, 1, 5 - u32::try_from(id).unwrap(), 0, 0, 0)
-                .unwrap(),
+            created: format!("2024-01-0{}T00:00:00Z", 5 - id).parse().unwrap(),
             content: format!("# {} {title}\n\n{body}", hrid.display(3)),
             parents: parent
                 .map(|parent| LinkRef::new(parent.uuid, parent.hrid.clone()))

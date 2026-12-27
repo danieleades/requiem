@@ -33,7 +33,7 @@ fn json_describes_the_requirement_and_its_links() {
         "hrid": "SYS-001",
         "kind": "SYS",
         "uuid": B,
-        "created": "2025-01-01T00:00:00+00:00",
+        "created": "2025-01-01T00:00:00Z",
         "title": "Title",
         "tags": [],
         "parents": [{ "uuid": A, "hrid": "USR-001", "fingerprint": "x" }],

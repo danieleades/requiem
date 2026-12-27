@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use crate::Requirement;
 
@@ -22,7 +22,7 @@ pub struct RequirementData {
     /// Tags associated with the requirement.
     pub tags: BTreeSet<String>,
     /// When the requirement was created.
-    pub created: DateTime<Utc>,
+    pub created: Timestamp,
     /// YAML text of the frontmatter fields that Requiem doesn't recognise.
     pub extra_fields: String,
 }
