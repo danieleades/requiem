@@ -1,6 +1,6 @@
 //! Automatic repair of fixable validation issues.
 
-use requiem_core::Directory;
+use req_core::Directory;
 
 use super::{LinkIssue, Validate, ValidationResult};
 

@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use requiem_core::domain::hrid::KindString;
+use req_core::domain::hrid::KindString;
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

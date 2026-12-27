@@ -4,9 +4,9 @@ use crate::cli::terminal::Colorize;
 
 pub fn run(config_path: &std::path::Path) -> anyhow::Result<()> {
     let config = if config_path.exists() {
-        requiem_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
+        req_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
     } else {
-        requiem_core::Config::default()
+        req_core::Config::default()
     };
 
     let allowed_kinds = config.allowed_kinds();

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use requiem_core::{Directory, Hrid};
+use req_core::{Directory, Hrid};
 use tracing::instrument;
 
 use crate::cli::parse_hrid;
@@ -76,7 +76,7 @@ impl Command {
 
 #[cfg(test)]
 mod tests {
-    use requiem_core::{Directory, RequirementView};
+    use req_core::{Directory, RequirementView};
     use tempfile::tempdir;
 
     use super::Command;

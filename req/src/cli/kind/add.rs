@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use requiem_core::domain::hrid::KindString;
+use req_core::domain::hrid::KindString;
 use tracing::instrument;
 
 use crate::cli::{parse_kind, terminal::Colorize};

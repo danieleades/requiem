@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, path::PathBuf, process};
 
 use clap::Parser;
-use requiem_core::Directory;
+use req_core::Directory;
 use tracing::instrument;
 
 use super::terminal::{Colorize, is_narrow};

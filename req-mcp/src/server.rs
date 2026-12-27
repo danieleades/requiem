@@ -1,7 +1,7 @@
 //! MCP server implementation exposing requirement discovery, navigation, and
 //! editing tools.
 
-use requiem_core::{Directory, Hrid};
+use req_core::{Directory, Hrid};
 use rmcp::{
     ErrorData as McpError,
     model::{CallToolResult, ContentBlock},

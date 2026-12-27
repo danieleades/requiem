@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use requiem_core::{Directory, Hrid};
+use req_core::{Directory, Hrid};
 use tracing::instrument;
 
 use crate::cli::{parse_hrid, prompt_to_proceed, terminal};

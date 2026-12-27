@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use requiem_core::Directory;
+use req_core::Directory;
 
 use crate::cli::terminal::Colorize;
 

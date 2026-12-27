@@ -1,6 +1,6 @@
 //! The individual repository health checks.
 
-use requiem_core::{
+use req_core::{
     Directory,
     domain::TreeInsertError,
     storage::{LoadError, LoadProblems},

@@ -27,7 +27,7 @@ mod validate;
 
 use clap::ArgAction;
 use list::List;
-use requiem_core::{Hrid, domain::hrid::KindString};
+use req_core::{Hrid, domain::hrid::KindString};
 use show::Show;
 use validate::Validate;
 

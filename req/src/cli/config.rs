@@ -69,9 +69,9 @@ impl Command {
 
     fn show_config(config_path: &std::path::Path) -> anyhow::Result<()> {
         let config = if config_path.exists() {
-            requiem_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
+            req_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
         } else {
-            requiem_core::Config::default()
+            req_core::Config::default()
         };
 
         println!("Configuration:");
@@ -95,9 +95,9 @@ impl Command {
 
     fn get_config(config_path: &std::path::Path, key: &str) -> anyhow::Result<()> {
         let config = if config_path.exists() {
-            requiem_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
+            req_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
         } else {
-            requiem_core::Config::default()
+            req_core::Config::default()
         };
 
         match key {
@@ -128,9 +128,9 @@ impl Command {
 
     fn set_config(config_path: &std::path::Path, key: &str, value: &str) -> anyhow::Result<()> {
         let mut config = if config_path.exists() {
-            requiem_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
+            req_core::Config::load(config_path).map_err(|e| anyhow::anyhow!("{e}"))?
         } else {
-            requiem_core::Config::default()
+            req_core::Config::default()
         };
 
         match key {

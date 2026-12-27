@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use requiem_core::Directory;
+use req_core::Directory;
 use tracing::instrument;
 
 use crate::cli::terminal::Colorize;
@@ -254,8 +254,8 @@ impl Command {
 
     fn check_all_drift(
         &self,
-        hrid_drift: &[requiem_core::Hrid],
-        path_drift: &[(requiem_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
+        hrid_drift: &[req_core::Hrid],
+        path_drift: &[(req_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
     ) {
         let has_drift = !hrid_drift.is_empty() || !path_drift.is_empty();
 
@@ -288,8 +288,8 @@ impl Command {
 
     fn dry_run_all(
         &self,
-        hrid_drift: &[requiem_core::Hrid],
-        path_drift: &[(requiem_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
+        hrid_drift: &[req_core::Hrid],
+        path_drift: &[(req_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
     ) {
         if !self.quiet {
             if !hrid_drift.is_empty() {
@@ -305,8 +305,8 @@ impl Command {
     }
 
     fn confirm_sync_all(
-        hrid_drift: &[requiem_core::Hrid],
-        path_drift: &[(requiem_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
+        hrid_drift: &[req_core::Hrid],
+        path_drift: &[(req_core::Hrid, std::path::PathBuf, std::path::PathBuf)],
     ) -> anyhow::Result<()> {
         println!("Will synchronize:");
         if !hrid_drift.is_empty() {

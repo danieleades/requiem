@@ -277,7 +277,7 @@ impl Hrid {
     /// ```
     /// use std::num::NonZeroUsize;
     ///
-    /// use requiem_core::{Hrid, domain::hrid::KindString};
+    /// use req_core::{Hrid, domain::hrid::KindString};
     ///
     /// let kind = KindString::new("USR".to_string()).unwrap();
     /// let id = NonZeroUsize::new(42).unwrap();

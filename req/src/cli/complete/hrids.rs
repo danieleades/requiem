@@ -12,7 +12,7 @@ use std::{
 
 use clap::{CommandFactory, builder::ValueParser};
 use clap_complete::{ArgValueCompleter, CompleteEnv, CompletionCandidate, Shell, env::Shells};
-use requiem_core::Directory;
+use req_core::Directory;
 
 use crate::cli::{Cli, parse_hrid};
 

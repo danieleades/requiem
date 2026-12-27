@@ -1,4 +1,4 @@
-# req-core
+# requirements-manager-core
 
 Core types and logic for plain-text requirements management.
 
@@ -22,4 +22,6 @@ This crate provides the foundational domain models and storage abstractions for 
 
 ## Usage
 
-See the parent `requirements-manager` crate for CLI usage, or `req-mcp` for MCP server usage.
+The library is imported as `req_core`.
+
+See `requirements-manager` for the CLI, or `requirements-manager-mcp` for the MCP server.

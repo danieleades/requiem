@@ -1,7 +1,7 @@
 [package]
 name = "requirements-manager-core"
 description = "Core types and logic for plain-text requirements management"
-repository = "https://github.com/danieleades/requirements-manager"
+repository = "https://github.com/danieleades/requiem"
 keywords = ["requirements", "plain-text", "management"]
 categories = ["data-structures", "development-tools"]
 readme = "README.md"
@@ -11,7 +11,7 @@ license = "MIT"
 rust-version = "1.89.0"
 
 [lib]
-name = "requiem_core"
+name = "req_core"
 path = "src/lib.rs"
 
 [dependencies]

@@ -3,7 +3,7 @@
 use std::{collections::HashMap, ops::Index, path::PathBuf};
 
 use chrono::{DateTime, Utc};
-use requiem_core::{Directory, Hrid, RequirementView};
+use req_core::{Directory, Hrid, RequirementView};
 use uuid::Uuid;
 
 use super::row::Direction;

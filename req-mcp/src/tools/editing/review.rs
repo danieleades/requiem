@@ -1,6 +1,6 @@
 //! Accept suspect links after review.
 
-use requiem_core::storage::directory::{AcceptResult, AcceptSuspectLinkError};
+use req_core::storage::directory::{AcceptResult, AcceptSuspectLinkError};
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

@@ -1,7 +1,7 @@
 [package]
-name = "req-mcp"
+name = "requirements-manager-mcp"
 description = "Model Context Protocol server for requirements management"
-repository = "https://github.com/danieleades/requirements-manager"
+repository = "https://github.com/danieleades/requiem"
 keywords = ["mcp", "requirements", "server"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
