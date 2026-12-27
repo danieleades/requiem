@@ -74,3 +74,38 @@ fn nothing_is_deleted_when_refused_previewed_or_cancelled() {
         assert_eq!(remaining(&tmp), ALL, "{args:?}");
     }
 }
+
+#[test]
+fn dry_run_lists_every_affected_requirement() {
+    let tmp = store();
+    for (mode, expected) in [
+        (
+            "--cascade",
+            "\
+Would delete:
+  • SYS-001
+  • TST-001
+  • USR-001
+
+Would keep, but unlink from deleted parents:
+  • SYS-002
+",
+        ),
+        (
+            "--orphan",
+            "\
+Would delete:
+  • USR-001
+
+Would keep, but unlink from deleted parents:
+  • SYS-001
+  • SYS-002
+",
+        ),
+    ] {
+        // `--yes` must not override it.
+        let args = ["delete", "USR-001", mode, "--dry-run", "--yes"];
+        assert_eq!(req_ok(tmp.path(), &args), expected);
+        assert_eq!(remaining(&tmp), ALL);
+    }
+}
