@@ -173,19 +173,52 @@ struct SuspectIssue {
 }
 
 impl Validate {
+    /// Load the requirements, listing invalid files as they are found if the
+    /// output is a table.
+    fn load(
+        &self,
+        root: PathBuf,
+        checks: &[CheckType],
+        out: &mut impl Write,
+    ) -> anyhow::Result<LenientLoad> {
+        if self.quiet || !matches!(self.output, OutputFormat::Table) {
+            return Ok(Directory::load_lenient(root)?);
+        }
+
+        writeln!(out, "Validating repository...\n")?;
+        let list_files = checks.contains(&CheckType::Structure);
+        let mut any_listed = false;
+        let mut written = Ok(());
+        let loaded = Directory::load_lenient_with(root, |file| {
+            if !list_files || written.is_err() {
+                return;
+            }
+            written = (|| {
+                if !any_listed {
+                    writeln!(out, "[Invalid Files]\n")?;
+                    any_listed = true;
+                }
+                report::write_structure_issue(&check::invalid_file(file), out)?;
+                writeln!(out)
+            })();
+        })?;
+        written?;
+        Ok(loaded)
+    }
+
     #[instrument(level = "debug", skip(self, out))]
     pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<Outcome> {
-        let LenientLoad {
-            directory,
-            problems,
-        } = Directory::load_lenient(root)?;
-
         // Determine which checks to run
         let checks = if self.check.is_empty() || self.check.contains(&CheckType::All) {
             ALL_CHECKS.as_slice()
         } else {
             self.check.as_slice()
         };
+
+        let LenientLoad {
+            directory,
+            problems,
+        } = self.load(root, checks, out)?;
 
         // Run checks and construct result immutably
         let structure = check::structure(&directory, &problems);

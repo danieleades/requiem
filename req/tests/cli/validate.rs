@@ -70,6 +70,36 @@ fn broken_requirement_is_an_error_but_other_markdown_is_not() {
 }
 
 #[test]
+fn invalid_files_are_listed_once_before_the_summary() {
+    let tmp = store("");
+    write(&tmp, "a.md", "---\n_version: '1'\n---\n");
+    write(&tmp, "b.md", "---\n_version: '1'\n---\n");
+    write(&tmp, "USR-001.md", &requirement(A, "USR-001", None));
+    write(&tmp, "USR-002.md", &requirement(A, "USR-002", None));
+
+    let output = stdout(&req(tmp.path(), &["validate"]));
+    let position = |text: &str| {
+        assert_eq!(output.matches(text).count(), 1, "{text}: {output}");
+        output.find(text).unwrap()
+    };
+    let positions = [
+        "Validating repository...",
+        "[Invalid Files]",
+        "a.md\n  ✗",
+        "b.md\n  ✗",
+        "✗ Structure:  3 issues found",
+        "[Structure Issues]",
+        "UUID 00000000",
+    ]
+    .map(position);
+    assert!(positions.is_sorted(), "{output}");
+
+    // Other checks only mention the invalid files.
+    let output = stdout(&req(tmp.path(), &["validate", "--check", "paths"]));
+    assert!(!output.contains("[Invalid Files]"), "{output}");
+}
+
+#[test]
 fn all_problems_are_reported_together() {
     let tmp = store("allowed_kinds = [\"USR\", \"SYS\"]\n");
     write(&tmp, "broken.md", "---\n_version: '1'\n---\n");

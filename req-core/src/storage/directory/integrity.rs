@@ -109,12 +109,25 @@ impl Directory {
     /// Returns an error if the configuration is invalid or the directory cannot
     /// be traversed.
     pub fn load_lenient(root: PathBuf) -> Result<LenientLoad, DirectoryLoadError> {
+        Self::load_lenient_with(root, |_| {})
+    }
+
+    /// Like [`Self::load_lenient`], but also calls `on_unparseable` for each
+    /// unparseable file while the others are still loading, in path order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error in the same cases as [`Self::load_lenient`].
+    pub fn load_lenient_with(
+        root: PathBuf,
+        on_unparseable: impl FnMut(&UnparseableFile),
+    ) -> Result<LenientLoad, DirectoryLoadError> {
         let load::Loaded {
             directory,
             unparseable,
             disallowed_kinds,
             duplicates,
-        } = load::load(root)?;
+        } = load::load(root, on_unparseable)?;
 
         let problems = LoadProblems {
             unparseable,

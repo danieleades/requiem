@@ -3,7 +3,7 @@
 use req_core::{
     Directory,
     domain::TreeInsertError,
-    storage::{LoadError, LoadProblems},
+    storage::{LoadError, LoadProblems, directory::UnparseableFile},
 };
 
 use super::{LinkIssue, PathIssue, StructureIssue, StructureIssueKind, SuspectIssue};
@@ -13,12 +13,7 @@ pub(super) fn structure(directory: &Directory, problems: &LoadProblems) -> Vec<S
     let config = directory.config();
     let digits = config.digits();
 
-    let unparseable = problems.unparseable.iter().map(|file| StructureIssue {
-        kind: StructureIssueKind::InvalidFile,
-        path: file.path.clone(),
-        reason: file.error.to_string(),
-        guidance: parse_guidance(&file.error).to_string(),
-    });
+    let unparseable = problems.unparseable.iter().map(invalid_file);
 
     let duplicates = problems.duplicates.iter().map(|duplicate| {
         let existing_path = duplicate.existing_path.clone();
@@ -68,6 +63,16 @@ pub(super) fn structure(directory: &Directory, problems: &LoadProblems) -> Vec<S
     });
 
     unparseable.chain(duplicates).chain(disallowed).collect()
+}
+
+/// Describe a file that could not be loaded.
+pub(super) fn invalid_file(file: &UnparseableFile) -> StructureIssue {
+    StructureIssue {
+        kind: StructureIssueKind::InvalidFile,
+        path: file.path.clone(),
+        reason: file.error.to_string(),
+        guidance: parse_guidance(&file.error).to_string(),
+    }
 }
 
 const fn parse_guidance(error: &LoadError) -> &'static str {
