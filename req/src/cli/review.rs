@@ -4,7 +4,7 @@
 //! workflow in `accept`; this module holds the CLI surface and shared
 //! filtering.
 
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 use req_core::{Directory, Hrid, SuspectLink};
 use tracing::instrument;
@@ -99,11 +99,11 @@ enum GroupBy {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, path: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, path: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         // If --accept flag is used, handle accept logic
         if self.accept {
-            return self.run_accept(path);
+            return self.run_accept(path, out);
         }
 
         // Otherwise, show suspect links
@@ -118,35 +118,43 @@ impl Command {
             // Quiet mode bypasses all formatting
             _ if self.quiet => {
                 for row in &rows {
-                    println!("{} {}", row.child.hrid, row.parent.hrid);
+                    writeln!(out, "{} {}", row.child.hrid, row.parent.hrid)?;
                 }
             }
-            SuspectFormat::Json => display::print_json(&rows)?,
+            SuspectFormat::Json => display::write_json(&rows, out)?,
             SuspectFormat::Ndjson => {
                 for row in &rows {
-                    println!("{}", serde_json::to_string(row)?);
+                    writeln!(out, "{}", serde_json::to_string(row)?)?;
                 }
             }
             SuspectFormat::Table if rows.is_empty() => {
                 if self.child.is_some() || self.parent.is_some() || self.kind.is_some() {
-                    println!("No suspect links matched the specified filters.");
+                    writeln!(out, "No suspect links matched the specified filters.")?;
                 } else {
-                    println!("{}", "✅ No suspect links detected.".success());
+                    writeln!(out, "{}", "✅ No suspect links detected.".success())?;
                 }
             }
             SuspectFormat::Table => {
                 if self.stats {
-                    display::print_stats(&rows);
+                    display::write_stats(&rows, out)?;
                 }
                 match self.group_by {
-                    _ if self.detail => display::print_detail(&rows),
-                    GroupBy::None => display::print_table(&rows),
-                    GroupBy::Parent => display::print_groups("Parent", "parents", &rows, |row| {
-                        (&row.parent, &row.child)
-                    }),
-                    GroupBy::Child => display::print_groups("Child", "children", &rows, |row| {
-                        (&row.child, &row.parent)
-                    }),
+                    _ if self.detail => display::write_detail(&rows, out)?,
+                    GroupBy::None => display::write_table(&rows, out)?,
+                    GroupBy::Parent => display::write_groups(
+                        "Parent",
+                        "parents",
+                        &rows,
+                        |row| (&row.parent, &row.child),
+                        out,
+                    )?,
+                    GroupBy::Child => display::write_groups(
+                        "Child",
+                        "children",
+                        &rows,
+                        |row| (&row.child, &row.parent),
+                        out,
+                    )?,
                 }
             }
         }

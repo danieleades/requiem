@@ -1,6 +1,6 @@
 //! The `req rename` command: change a requirement's HRID.
 
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 use req_core::{Directory, Hrid};
 use tracing::instrument;
@@ -23,8 +23,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let mut directory = Directory::new(root)?;
         let digits = directory.config().digits();
 
@@ -38,21 +38,23 @@ impl Command {
 
         // Show confirmation if there are children or --yes not specified
         if !self.yes {
-            println!(
+            writeln!(
+                out,
                 "Renaming {} → {}",
                 self.old_hrid.display(digits),
                 self.new_hrid.display(digits)
-            );
-            println!("  Title: {}", req.title);
+            )?;
+            writeln!(out, "  Title: {}", req.title)?;
 
             if !children.is_empty() {
-                println!(
+                writeln!(
+                    out,
                     "\n{} will be updated in {} children:",
                     "Parent HRID".dim(),
                     children.len()
-                );
+                )?;
                 for child_hrid in &children {
-                    println!("  • {}", child_hrid.display(digits));
+                    writeln!(out, "  • {}", child_hrid.display(digits))?;
                 }
             }
 
@@ -63,7 +65,8 @@ impl Command {
         let children_updated = directory.rename_requirement(&self.old_hrid, &self.new_hrid)?;
         directory.flush()?;
 
-        println!(
+        writeln!(
+            out,
             "{}",
             format!(
                 "✅ Renamed {} → {}",
@@ -71,13 +74,14 @@ impl Command {
                 self.new_hrid.display(digits)
             )
             .success()
-        );
+        )?;
 
         if !children_updated.is_empty() {
-            println!(
+            writeln!(
+                out,
                 "{}",
                 format!("   Updated {} children", children_updated.len()).dim()
-            );
+            )?;
         }
 
         Ok(())

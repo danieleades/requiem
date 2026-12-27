@@ -1,6 +1,6 @@
 //! The `req kind` command: manage requirement kinds.
 
-use std::path::Path;
+use std::{io::Write, path::Path};
 
 use req_core::Directory;
 use tracing::instrument;
@@ -28,14 +28,14 @@ enum KindCommand {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: &Path) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
         let config_path = root.join(".req/config.toml");
 
         match self.command {
-            KindCommand::Add(add) => add.run(&config_path, root),
-            KindCommand::Remove(remove) => remove.run(&config_path, root),
-            KindCommand::List => list::run(&config_path),
+            KindCommand::Add(add) => add.run(&config_path, root, out),
+            KindCommand::Remove(remove) => remove.run(&config_path, root, out),
+            KindCommand::List => list::run(&config_path, out),
         }
     }
 }

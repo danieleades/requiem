@@ -2,6 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io::Write,
     path::PathBuf,
 };
 
@@ -33,8 +34,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let directory = Directory::new(root)?;
         let digits = directory.config().digits();
         let quote = |hrid: &Hrid| format!("\"{}\"", hrid.display(digits));
@@ -59,12 +60,12 @@ impl Command {
             .map(|requirement| (requirement.hrid, requirement))
             .collect();
 
-        println!("digraph requirements {{");
-        println!("  node [shape=box];");
+        writeln!(out, "digraph requirements {{")?;
+        writeln!(out, "  node [shape=box];")?;
         for (hrid, requirement) in &requirements {
             let title = requirement.title.replace('\\', r"\\").replace('"', "\\\"");
             let id = hrid.display(digits);
-            println!("  {} [label=\"{id}\\n{title}\"];", quote(hrid));
+            writeln!(out, "  {} [label=\"{id}\\n{title}\"];", quote(hrid))?;
         }
         // Missing parents are identified by UUID, because their HRID may have
         // been reused.
@@ -84,14 +85,14 @@ impl Command {
                 }
             }
             for parent in parents {
-                println!("  {parent} -> {};", quote(child));
+                writeln!(out, "  {parent} -> {};", quote(child))?;
             }
         }
         for (uuid, hrid) in missing {
             let id = hrid.display(digits);
-            println!("  \"{uuid}\" [label=\"{id}\\n(missing)\"];");
+            writeln!(out, "  \"{uuid}\" [label=\"{id}\\n(missing)\"];")?;
         }
-        println!("}}");
+        writeln!(out, "}}")?;
         Ok(())
     }
 }

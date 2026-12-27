@@ -1,6 +1,6 @@
 //! The `req sync` command: synchronize parent HRIDs and file paths.
 
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 use req_core::Directory;
 use tracing::instrument;
@@ -44,8 +44,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let mut directory = Directory::new(root)?;
         let stale = match self.what {
             SyncWhat::Parents | SyncWhat::All => directory.check_hrid_drift(),
@@ -58,7 +58,7 @@ impl Command {
 
         if stale.is_empty() && misplaced.is_empty() {
             if !self.quiet {
-                println!("{}", "✅ Nothing to synchronize.".success());
+                writeln!(out, "{}", "✅ Nothing to synchronize.".success())?;
             }
             return Ok(());
         }
@@ -72,16 +72,20 @@ impl Command {
         if confirm || !self.quiet {
             let digits = directory.config().digits();
             if !stale.is_empty() {
-                println!("Outdated parent HRIDs in {} requirements:", stale.len());
+                writeln!(
+                    out,
+                    "Outdated parent HRIDs in {} requirements:",
+                    stale.len()
+                )?;
                 for hrid in &stale {
-                    println!("  • {}", hrid.display(digits));
+                    writeln!(out, "  • {}", hrid.display(digits))?;
                 }
             }
             if !misplaced.is_empty() {
-                println!("Misplaced files: {}", misplaced.len());
+                writeln!(out, "Misplaced files: {}", misplaced.len())?;
                 for (hrid, from, to) in &misplaced {
                     let hrid = hrid.display(digits);
-                    println!("  • {hrid}: {} → {}", from.display(), to.display());
+                    writeln!(out, "  • {hrid}: {} → {}", from.display(), to.display())?;
                 }
             }
         }
@@ -105,7 +109,7 @@ impl Command {
             directory.flush()?;
         }
         if !self.quiet {
-            println!("{}", "✅ Synchronized.".success());
+            writeln!(out, "{}", "✅ Synchronized.".success())?;
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 //! The `req init` command: initialize a new requirements repository.
 
-use std::{fs, path::Path};
+use std::{fs, io::Write, path::Path};
 
 use req_core::domain::hrid::KindString;
 use tracing::instrument;
@@ -15,8 +15,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: &Path) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
         // Create .req directory
         let req_dir = root.join(".req");
         if req_dir.exists() {
@@ -38,10 +38,6 @@ impl Command {
         fs::create_dir_all(&templates_dir)
             .map_err(|e| anyhow::anyhow!("Failed to create templates directory: {e}"))?;
 
-        println!("Initialized requirements repository in {}", root.display());
-        println!("  Created: .req/config.toml");
-        println!("  Created: .req/templates/ (empty)");
-
         // Create templates for specified kinds
         let mut created_templates = Vec::new();
         for kind in &self.kinds {
@@ -53,22 +49,30 @@ impl Command {
             created_templates.push(kind);
         }
 
+        writeln!(
+            out,
+            "Initialized requirements repository in {}",
+            root.display()
+        )?;
+        writeln!(out, "  Created: .req/config.toml")?;
+        writeln!(out, "  Created: .req/templates/ (empty)")?;
         if !created_templates.is_empty() {
             for kind in &created_templates {
-                println!("  Created: .req/templates/{kind}.md");
+                writeln!(out, "  Created: .req/templates/{kind}.md")?;
             }
         }
 
-        println!();
-        println!("Next steps:");
+        writeln!(out)?;
+        writeln!(out, "Next steps:")?;
         if created_templates.is_empty() {
-            println!("  req kind add USR SYS  # Register requirement kinds");
-            println!("  req create USR --title \"Your First Requirement\"");
+            writeln!(out, "  req kind add USR SYS  # Register requirement kinds")?;
+            writeln!(out, "  req create USR --title \"Your First Requirement\"")?;
         } else {
-            println!(
+            writeln!(
+                out,
                 "  req create {} --title \"Your First Requirement\"",
                 created_templates[0]
-            );
+            )?;
         }
 
         Ok(())

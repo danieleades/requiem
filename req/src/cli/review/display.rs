@@ -1,6 +1,9 @@
 //! Output formatting for suspect links (table, detail, grouped, JSON).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{self, Write},
+};
 
 use req_core::{Directory, Hrid, SuspectLink};
 use serde::Serialize;
@@ -88,7 +91,7 @@ impl<'a> Summary<'a> {
     }
 }
 
-pub(super) fn print_json(rows: &[Row]) -> serde_json::Result<()> {
+pub(super) fn write_json(rows: &[Row], out: &mut impl Write) -> io::Result<()> {
     #[derive(Serialize)]
     struct Output<'a> {
         summary: Summary<'a>,
@@ -100,127 +103,147 @@ pub(super) fn print_json(rows: &[Row]) -> serde_json::Result<()> {
         summary,
         links: rows,
     };
-    println!("{}", serde_json::to_string_pretty(&output)?);
+    writeln!(out, "{}", serde_json::to_string_pretty(&output)?)?;
     Ok(())
 }
 
-pub(super) fn print_stats(rows: &[Row]) {
+pub(super) fn write_stats(rows: &[Row], out: &mut impl Write) -> io::Result<()> {
     let summary = Summary::new(rows);
-    println!("Suspect Link Statistics");
-    println!();
-    println!("Total suspect links:       {}", summary.total_count);
-    println!("Unique parents affected:   {}", summary.unique_parents);
-    println!("Unique children affected:  {}", summary.unique_children);
-    println!();
-    println!("By child requirement kind:");
+    writeln!(out, "Suspect Link Statistics")?;
+    writeln!(out)?;
+    writeln!(out, "Total suspect links:       {}", summary.total_count)?;
+    writeln!(out, "Unique parents affected:   {}", summary.unique_parents)?;
+    writeln!(
+        out,
+        "Unique children affected:  {}",
+        summary.unique_children
+    )?;
+    writeln!(out)?;
+    writeln!(out, "By child requirement kind:")?;
     for (kind, count) in &summary.by_kind {
-        println!("  {kind}  →  *     {count} links");
+        writeln!(out, "  {kind}  →  *     {count} links")?;
     }
-    println!();
+    writeln!(out)?;
 
     if summary.unique_parents > 1 {
         let mut parents = group(rows, |row| (&row.parent, &row.child));
         parents.sort_by_key(|(_, children)| std::cmp::Reverse(children.len()));
 
-        println!("Most affected parents:");
+        writeln!(out, "Most affected parents:")?;
         for (parent, children) in parents.iter().take(3) {
-            println!("  {}  (children: {})", parent.hrid, children.len());
+            writeln!(out, "  {}  (children: {})", parent.hrid, children.len())?;
         }
-        println!();
+        writeln!(out)?;
     }
+    Ok(())
 }
 
-pub(super) fn print_detail(rows: &[Row]) {
+pub(super) fn write_detail(rows: &[Row], out: &mut impl Write) -> io::Result<()> {
     let rule = "━".repeat(70);
     for (i, row) in rows.iter().enumerate() {
         if i > 0 {
-            println!();
+            writeln!(out)?;
         }
-        println!("{}", rule.dim());
-        println!("Suspect Link #{} of {}", i + 1, rows.len());
-        println!();
+        writeln!(out, "{}", rule.dim())?;
+        writeln!(out, "Suspect Link #{} of {}", i + 1, rows.len())?;
+        writeln!(out)?;
         for (label, requirement) in [("CHILD: ", &row.child), ("PARENT:", &row.parent)] {
-            println!("  {label}  {}  {}", requirement.hrid, requirement.title());
+            writeln!(
+                out,
+                "  {label}  {}  {}",
+                requirement.hrid,
+                requirement.title()
+            )?;
             if let Some(path) = &requirement.path {
-                println!("           Path:     {path}");
+                writeln!(out, "           Path:     {path}")?;
             }
-            println!();
+            writeln!(out)?;
         }
         if row.current_fingerprint.is_empty() {
-            println!("  REASON:  Parent is missing");
+            writeln!(out, "  REASON:  Parent is missing")?;
         } else {
-            println!("  REASON:  Parent content changed (fingerprint drift)");
-            println!();
-            println!("  STORED:  {}", row.stored_fingerprint);
-            println!("  CURRENT: {}", row.current_fingerprint);
-            println!();
-            println!("  ACTIONS:");
-            println!(
+            writeln!(out, "  REASON:  Parent content changed (fingerprint drift)")?;
+            writeln!(out)?;
+            writeln!(out, "  STORED:  {}", row.stored_fingerprint)?;
+            writeln!(out, "  CURRENT: {}", row.current_fingerprint)?;
+            writeln!(out)?;
+            writeln!(out, "  ACTIONS:")?;
+            writeln!(
+                out,
                 "    req review --accept --child {} --parent {}",
                 row.child.hrid, row.parent.hrid
-            );
+            )?;
         }
-        println!("{}", rule.dim());
+        writeln!(out, "{}", rule.dim())?;
     }
+    Ok(())
 }
 
-pub(super) fn print_table(rows: &[Row]) {
-    println!("Suspect Links Found: {}", rows.len());
-    println!();
-    println!(
+pub(super) fn write_table(rows: &[Row], out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, "Suspect Links Found: {}", rows.len())?;
+    writeln!(out)?;
+    writeln!(
+        out,
         "{:<12} {} {:<12}     TITLE (CHILD → PARENT)",
         "CHILD",
         "→".dim(),
         "PARENT"
-    );
-    println!("{}", "─".repeat(70).dim());
+    )?;
+    writeln!(out, "{}", "─".repeat(70).dim())?;
     for Row { child, parent, .. } in rows {
-        println!(
+        writeln!(
+            out,
             "{:<12} {arrow} {:<12}     {} {arrow} {}",
             child.hrid,
             parent.hrid,
             child.title(),
             parent.title(),
             arrow = "→".dim(),
-        );
+        )?;
     }
-    println!();
-    println!(
+    writeln!(out)?;
+    writeln!(
+        out,
         "{}",
         "Run 'req review --detail' for paths and fingerprints".dim()
-    );
-    println!(
+    )?;
+    writeln!(
+        out,
         "{}",
         "Run 'req review --accept --all --yes' to accept all changes".dim()
-    );
+    )?;
+    Ok(())
 }
 
-/// Print the rows as trees. `split` returns the root and leaf of a row.
-pub(super) fn print_groups(
+/// Write the rows as trees. `split` returns the root and leaf of a row.
+pub(super) fn write_groups(
     name: &str,
     plural: &str,
     rows: &[Row],
     split: fn(&Row) -> (&Requirement, &Requirement),
-) {
+    out: &mut impl Write,
+) -> io::Result<()> {
     let groups = group(rows, split);
-    println!(
+    writeln!(
+        out,
         "Suspect Links by {name} ({} {plural}, {} links total)",
         groups.len(),
         rows.len()
-    );
-    println!();
+    )?;
+    writeln!(out)?;
     for (root, leaves) in groups {
-        println!("{} ({})", root.hrid, root.title());
+        writeln!(out, "{} ({})", root.hrid, root.title())?;
         for (i, leaf) in leaves.iter().enumerate() {
             let prefix = if i + 1 == leaves.len() {
                 "└─"
             } else {
                 "├─"
             };
-            println!("{prefix}  {}  {}", leaf.hrid, leaf.title());
+            writeln!(out, "{prefix}  {}  {}", leaf.hrid, leaf.title())?;
         }
-        println!();
+        writeln!(out)?;
     }
+    Ok(())
 }
 
 fn group(

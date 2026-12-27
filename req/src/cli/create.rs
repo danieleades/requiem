@@ -1,6 +1,6 @@
 //! The `req create` command: create a new requirement.
 
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 use req_core::{Directory, Hrid};
 use tracing::instrument;
@@ -36,8 +36,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let mut directory = Directory::new(root)?;
         let digits = directory.config().digits();
 
@@ -69,7 +69,11 @@ impl Command {
         }
         directory.flush()?;
 
-        println!("Added requirement {}", requirement.hrid().display(digits));
+        writeln!(
+            out,
+            "Added requirement {}",
+            requirement.hrid().display(digits)
+        )?;
         Ok(())
     }
 }
@@ -101,7 +105,7 @@ mod tests {
         };
 
         create
-            .run(root.clone())
+            .run(root.clone(), &mut std::io::sink())
             .expect("create command should succeed");
 
         let directory = Directory::new(root).expect("failed to load directory");
@@ -138,7 +142,7 @@ mod tests {
         };
 
         create
-            .run(root.clone())
+            .run(root.clone(), &mut std::io::sink())
             .expect("create command should succeed");
 
         let directory = Directory::new(root).expect("failed to load directory");
@@ -167,7 +171,7 @@ mod tests {
         };
 
         create
-            .run(root.clone())
+            .run(root.clone(), &mut std::io::sink())
             .expect("create command should succeed");
 
         let directory = Directory::new(root).expect("failed to load directory");

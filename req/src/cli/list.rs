@@ -8,7 +8,7 @@
 //! - `render`: print rows as a table, JSON, CSV, or tree
 
 use std::{
-    io::{self, BufWriter, Write},
+    io::{BufWriter, Write},
     path::PathBuf,
 };
 
@@ -157,8 +157,8 @@ impl View {
 
 impl List {
     #[instrument(level = "debug", skip_all)]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
-        let mut out = BufWriter::new(io::stdout().lock());
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
+        let mut out = BufWriter::new(out);
         self.write_to(root, &mut out)?;
         out.flush()?;
         Ok(())

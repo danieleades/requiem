@@ -14,7 +14,7 @@ pub struct Command {
 }
 
 impl Command {
-    pub fn run(self) -> io::Result<()> {
+    pub fn run(self, out: &mut impl Write) -> io::Result<()> {
         let mut script = Vec::new();
 
         #[cfg(feature = "unstable-hrid-completion")]
@@ -29,6 +29,6 @@ impl Command {
             &mut script,
         );
 
-        io::stdout().write_all(&script)
+        out.write_all(&script)
     }
 }

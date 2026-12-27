@@ -1,6 +1,6 @@
 //! The `req unlink` command: remove a link between requirements.
 
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 use req_core::{Directory, Hrid};
 use tracing::instrument;
@@ -23,8 +23,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         use terminal::Colorize;
 
         // Cycles are tolerated because removing a link is how to break one
@@ -45,11 +45,12 @@ impl Command {
 
         // Show confirmation prompt unless --yes was specified
         if !self.yes {
-            println!(
+            writeln!(
+                out,
                 "Will unlink {} from parent {}",
                 self.child.display(digits),
                 self.parent.display(digits)
-            );
+            )?;
             prompt_to_proceed()?;
         }
 
@@ -57,7 +58,8 @@ impl Command {
         directory.unlink_requirement(&self.child, &self.parent)?;
         directory.flush()?;
 
-        println!(
+        writeln!(
+            out,
             "{}",
             format!(
                 "✅ Unlinked {} from {}",
@@ -65,7 +67,7 @@ impl Command {
                 self.parent.display(digits)
             )
             .success()
-        );
+        )?;
 
         Ok(())
     }

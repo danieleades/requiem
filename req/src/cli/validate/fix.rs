@@ -2,6 +2,8 @@
 //!
 //! Messages go to stderr, to keep the report on stdout parseable.
 
+use std::io::{self, Write};
+
 use req_core::Directory;
 
 use super::{LinkIssue, Validate, ValidationResult};
@@ -14,8 +16,8 @@ impl Validate {
     ) -> anyhow::Result<()> {
         if self.dry_run {
             if !self.quiet {
-                eprintln!("\nDry run: showing what would be fixed...\n");
-                preview_fixes(result);
+                writeln!(io::stderr(), "\nDry run: showing what would be fixed...\n")?;
+                preview_fixes(result)?;
             }
             return Ok(());
         }
@@ -23,8 +25,8 @@ impl Validate {
         // Confirm before fixing
         if !self.yes {
             let fixable = result.count_fixable_issues();
-            eprintln!("\nWill fix {fixable} issues:");
-            preview_fixes(result);
+            writeln!(io::stderr(), "\nWill fix {fixable} issues:")?;
+            preview_fixes(result)?;
 
             crate::cli::prompt_to_proceed()?;
         }
@@ -33,7 +35,11 @@ impl Validate {
         if !result.paths.is_empty() {
             let moved = directory.sync_paths()?;
             if !self.quiet {
-                eprintln!("✓ Moved {} files to canonical locations", moved.len());
+                writeln!(
+                    io::stderr(),
+                    "✓ Moved {} files to canonical locations",
+                    moved.len()
+                )?;
             }
         }
 
@@ -44,7 +50,7 @@ impl Validate {
             if !updated.is_empty() {
                 directory.flush()?;
                 if !self.quiet {
-                    eprintln!("✓ Updated {} parent HRIDs", updated.len());
+                    writeln!(io::stderr(), "✓ Updated {} parent HRIDs", updated.len())?;
                 }
             }
         }
@@ -53,25 +59,27 @@ impl Validate {
     }
 }
 
-fn preview_fixes(result: &ValidationResult) {
+fn preview_fixes(result: &ValidationResult) -> io::Result<()> {
     if !result.paths.is_empty() {
-        eprintln!("Paths ({} files):", result.paths.len());
+        writeln!(io::stderr(), "Paths ({} files):", result.paths.len())?;
         for issue in &result.paths {
-            eprintln!(
+            writeln!(
+                io::stderr(),
                 "  • {} → {}",
                 issue.current_path.display(),
                 issue.expected_path.display()
-            );
+            )?;
         }
     }
 
     let stale_count = result.count_stale_hrids();
     if stale_count > 0 {
-        eprintln!("\nLinks ({stale_count} stale HRIDs):");
+        writeln!(io::stderr(), "\nLinks ({stale_count} stale HRIDs):")?;
         for issue in &result.links {
             if let LinkIssue::StaleHrid { child } = issue {
-                eprintln!("  • {child}");
+                writeln!(io::stderr(), "  • {child}")?;
             }
         }
     }
+    Ok(())
 }

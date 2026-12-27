@@ -10,6 +10,7 @@
 
 use std::{
     fs,
+    io::Write,
     path::{Component, Path, PathBuf},
 };
 
@@ -34,9 +35,9 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         match self {
-            Self::Summary(command) => command.run(root),
+            Self::Summary(command) => command.run(root, out),
         }
     }
 }
@@ -59,7 +60,7 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let file = self.file.unwrap_or_else(|| root.join("SUMMARY.md"));
         let directory = Directory::new(root)?;
 
@@ -75,17 +76,19 @@ impl Summary {
 
         if updated == existing {
             if !self.quiet {
-                println!(
+                writeln!(
+                    out,
                     "{}",
                     format!("✅ {} is up to date", file.display()).success()
-                );
+                )?;
             }
             return Ok(());
         }
 
         if self.check {
             if !self.quiet {
-                println!(
+                writeln!(
+                    out,
                     "{}",
                     format!(
                         "⚠️  The generated section of {} is out of date. Run 'req export summary' \
@@ -93,7 +96,7 @@ impl Summary {
                         file.display()
                     )
                     .warning()
-                );
+                )?;
             }
             std::process::exit(2);
         }
@@ -101,7 +104,8 @@ impl Summary {
         fs::write(&file, updated).with_context(|| format!("failed to write {}", file.display()))?;
 
         if !self.quiet {
-            println!(
+            writeln!(
+                out,
                 "{}",
                 format!(
                     "✅ Updated {} ({} requirements)",
@@ -109,7 +113,7 @@ impl Summary {
                     entries.len()
                 )
                 .success()
-            );
+            )?;
         }
         Ok(())
     }
@@ -438,7 +442,9 @@ mod tests {
             check: false,
             quiet: true,
         };
-        command.run(root.to_path_buf()).unwrap();
+        command
+            .run(root.to_path_buf(), &mut std::io::sink())
+            .unwrap();
 
         let summary = std::fs::read_to_string(root.join("SUMMARY.md")).unwrap();
         assert!(summary.contains("- [USR-001: Test requirement](./USR-001.md)"));

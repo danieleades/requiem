@@ -2,7 +2,7 @@
 //! to one submodule per subcommand.
 
 use std::{
-    io::{self, BufRead},
+    io::{self, BufRead, Write},
     path::PathBuf,
 };
 
@@ -62,7 +62,8 @@ impl Cli {
     pub fn run(self) -> anyhow::Result<()> {
         Self::setup_logging(self.verbose);
 
-        self.command.unwrap_or_default().run(self.root)
+        let command = self.command.unwrap_or_default();
+        command.run(self.root, &mut io::stdout())
     }
 
     fn setup_logging(verbosity: u8) {
@@ -164,26 +165,26 @@ impl Default for Command {
 }
 
 impl Command {
-    fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         match self {
-            Self::Status(command) => command.run(root)?,
-            Self::Init(command) => command.run(&root)?,
-            Self::Create(command) => command.run(root)?,
-            Self::Delete(command) => command.run(root)?,
-            Self::Link(command) => command.run(root)?,
-            Self::Unlink(command) => command.run(root)?,
-            Self::Sync(command) => command.run(root)?,
-            Self::Review(command) => command.run(root)?,
-            Self::Validate(command) => command.run(root)?,
-            Self::Show(command) => command.run(root)?,
-            Self::List(command) => command.run(root)?,
-            Self::Config(command) => command.run(&root)?,
-            Self::Kind(command) => command.run(&root)?,
-            Self::Rename(command) => command.run(root)?,
-            Self::Move(command) => command.run(&root)?,
-            Self::Export(command) => command.run(root)?,
-            Self::Graph(command) => command.run(root)?,
-            Self::Complete(command) => command.run()?,
+            Self::Status(command) => command.run(root, out)?,
+            Self::Init(command) => command.run(&root, out)?,
+            Self::Create(command) => command.run(root, out)?,
+            Self::Delete(command) => command.run(root, out)?,
+            Self::Link(command) => command.run(root, out)?,
+            Self::Unlink(command) => command.run(root, out)?,
+            Self::Sync(command) => command.run(root, out)?,
+            Self::Review(command) => command.run(root, out)?,
+            Self::Validate(command) => command.run(root, out)?,
+            Self::Show(command) => command.run(root, out)?,
+            Self::List(command) => command.run(root, out)?,
+            Self::Config(command) => command.run(&root, out)?,
+            Self::Kind(command) => command.run(&root, out)?,
+            Self::Rename(command) => command.run(root, out)?,
+            Self::Move(command) => command.run(&root, out)?,
+            Self::Export(command) => command.run(root, out)?,
+            Self::Graph(command) => command.run(root, out)?,
+            Self::Complete(command) => command.run(out)?,
         }
         Ok(())
     }
@@ -192,12 +193,12 @@ impl Command {
 /// Ask a yes/no question on stderr; anything but "y" cancels by exiting with
 /// status 130.
 fn confirm(question: &str) -> io::Result<()> {
-    eprint!("\n{question} (y/N) ");
+    write!(io::stderr(), "\n{question} (y/N) ")?;
     let stdin = std::io::stdin();
     let mut line = String::new();
     stdin.lock().read_line(&mut line)?;
     if !line.trim().eq_ignore_ascii_case("y") {
-        println!("Cancelled");
+        writeln!(io::stderr(), "Cancelled")?;
         std::process::exit(130);
     }
     Ok(())

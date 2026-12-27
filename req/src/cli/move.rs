@@ -1,6 +1,9 @@
 //! The `req move` command: move a requirement to a new file path.
 
-use std::path::{Path, PathBuf};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use req_core::{Directory, Hrid};
 use tracing::instrument;
@@ -22,8 +25,8 @@ pub struct Command {
 }
 
 impl Command {
-    #[instrument]
-    pub fn run(self, root: &Path) -> anyhow::Result<()> {
+    #[instrument(skip(out))]
+    pub fn run(self, root: &Path, out: &mut impl Write) -> anyhow::Result<()> {
         let mut directory = Directory::new(root.to_path_buf())?;
         let digits = directory.config().digits();
 
@@ -52,28 +55,31 @@ impl Command {
 
         // Show confirmation if --yes not specified
         if !self.yes {
-            println!(
+            writeln!(
+                out,
                 "Moving {} from {} to {}",
                 self.hrid.display(digits),
                 old_path.strip_prefix(root).unwrap_or(old_path).display(),
                 self.new_path.display()
-            );
-            println!("  Title: {}", req.title);
+            )?;
+            writeln!(out, "  Title: {}", req.title)?;
 
             if new_hrid != self.hrid {
-                println!(
+                writeln!(
+                    out,
                     "\n{} HRID will change: {} → {}",
                     "⚠️".warning(),
                     self.hrid.display(digits),
                     new_hrid.display(digits)
-                );
+                )?;
 
                 if !children.is_empty() {
-                    println!(
+                    writeln!(
+                        out,
                         "   {} will be updated in {} children",
                         "Parent HRID".dim(),
                         children.len()
-                    );
+                    )?;
                 }
             }
 
@@ -90,7 +96,8 @@ impl Command {
 
         directory.flush()?;
 
-        println!(
+        writeln!(
+            out,
             "{}",
             format!(
                 "✅ Moved {} to {}",
@@ -98,12 +105,13 @@ impl Command {
                 self.new_path.display()
             )
             .success()
-        );
+        )?;
 
         if let Some(children) = children_updated
             && !children.is_empty()
         {
-            println!(
+            writeln!(
+                out,
                 "{}",
                 format!(
                     "   Updated HRID {} → {} in {} children",
@@ -112,7 +120,7 @@ impl Command {
                     children.len()
                 )
                 .dim()
-            );
+            )?;
         }
 
         Ok(())

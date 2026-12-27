@@ -1,6 +1,11 @@
 //! The `req status` command: requirement counts and suspect-link totals.
 
-use std::{collections::BTreeMap, path::PathBuf, process};
+use std::{
+    collections::BTreeMap,
+    io::{self, Write},
+    path::PathBuf,
+    process,
+};
 
 use clap::Parser;
 use req_core::Directory;
@@ -36,8 +41,8 @@ struct Summary {
 }
 
 impl Command {
-    #[instrument(level = "debug", skip(self))]
-    pub fn run(self, root: PathBuf) -> anyhow::Result<()> {
+    #[instrument(level = "debug", skip(self, out))]
+    pub fn run(self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let directory = Directory::new(root)?;
 
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
@@ -48,7 +53,10 @@ impl Command {
         }
 
         if kinds.is_empty() && !self.quiet && matches!(self.output, OutputFormat::Table) {
-            println!("No requirements found yet. Create one with 'req create'.");
+            writeln!(
+                out,
+                "No requirements found yet. Create one with 'req create'."
+            )?;
             return Ok(());
         }
 
@@ -61,9 +69,9 @@ impl Command {
         };
 
         match self.output {
-            OutputFormat::Json => Self::output_json(&summary)?,
-            OutputFormat::Table if self.quiet => Self::output_quiet(&summary),
-            OutputFormat::Table => Self::output_table(&summary),
+            OutputFormat::Json => Self::output_json(&summary, out)?,
+            OutputFormat::Table if self.quiet => Self::output_quiet(&summary, out)?,
+            OutputFormat::Table => Self::output_table(&summary, out)?,
         }
 
         // Exit with code 2 if suspect links or path issues exist (for CI)
@@ -74,7 +82,7 @@ impl Command {
         Ok(())
     }
 
-    fn output_json(summary: &Summary) -> anyhow::Result<()> {
+    fn output_json(summary: &Summary, out: &mut impl Write) -> anyhow::Result<()> {
         use serde_json::json;
 
         let kinds: Vec<_> = summary
@@ -90,15 +98,16 @@ impl Command {
             "path_issues": summary.path_issues
         });
 
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        writeln!(out, "{}", serde_json::to_string_pretty(&output)?)?;
         Ok(())
     }
 
-    fn output_quiet(summary: &Summary) {
-        println!(
+    fn output_quiet(summary: &Summary, out: &mut impl Write) -> io::Result<()> {
+        writeln!(
+            out,
             "total={} suspect={} paths={}",
             summary.total, summary.suspect_count, summary.path_issues
-        );
+        )
     }
 
     /// Formats the counts, stacked if the terminal is narrow and as a table
@@ -120,11 +129,11 @@ impl Command {
         header.into_iter().chain(rows).collect()
     }
 
-    fn output_table(summary: &Summary) {
-        println!("Requirement counts");
-        println!("{}", "──────────────────".dim());
+    fn output_table(summary: &Summary, out: &mut impl Write) -> io::Result<()> {
+        writeln!(out, "Requirement counts")?;
+        writeln!(out, "{}", "──────────────────".dim())?;
         for line in Self::count_lines(summary, is_narrow()) {
-            println!("{line}");
+            writeln!(out, "{line}")?;
         }
 
         let &Summary {
@@ -133,39 +142,50 @@ impl Command {
             ..
         } = summary;
 
-        println!();
-        println!("Health checks:");
+        writeln!(out)?;
+        writeln!(out, "Health checks:")?;
 
         // Suspect links summary with emoji
         if suspect_count == 0 {
-            println!("  Suspect links: {} ✅", "0".success());
+            writeln!(out, "  Suspect links: {} ✅", "0".success())?;
         } else {
-            println!(
+            writeln!(
+                out,
                 "  Suspect links: {} ⚠️",
                 suspect_count.to_string().warning()
-            );
+            )?;
         }
 
         // Path issues summary with emoji
         if path_issues == 0 {
-            println!("  Path issues:   {} ✅", "0".success());
+            writeln!(out, "  Path issues:   {} ✅", "0".success())?;
         } else {
-            println!("  Path issues:   {} ⚠️", path_issues.to_string().warning());
+            writeln!(
+                out,
+                "  Path issues:   {} ⚠️",
+                path_issues.to_string().warning()
+            )?;
         }
 
         // Show help hints if there are any issues
         if suspect_count > 0 || path_issues > 0 {
-            println!();
+            writeln!(out)?;
             if suspect_count > 0 {
-                println!("{}", "Run 'req review' to investigate suspect links.".dim());
+                writeln!(
+                    out,
+                    "{}",
+                    "Run 'req review' to investigate suspect links.".dim()
+                )?;
             }
             if path_issues > 0 {
-                println!(
+                writeln!(
+                    out,
                     "{}",
                     "Run 'req validate --check paths' to see path details.".dim()
-                );
+                )?;
             }
         }
+        Ok(())
     }
 }
 
