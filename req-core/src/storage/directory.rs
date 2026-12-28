@@ -2,7 +2,7 @@
 //!
 //! The [`Directory`] provides a way to manage requirements stored in a
 //! directory structure. It holds the outline of every requirement in a
-//! filesystem agnostic [`Tree`], and leaves the bodies in the files.
+//! filesystem agnostic `Tree`, and leaves the bodies in the files.
 //!
 //! The core store and its read-only queries live here; related behaviour is
 //! split into focused submodules:

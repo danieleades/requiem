@@ -289,57 +289,25 @@ impl Directory {
         child: Hrid,
         parent: Hrid,
     ) -> Result<AcceptResult, AcceptSuspectLinkError> {
-        let (child_uuid, child_hrid) = match self.tree.find_by_hrid(&child) {
-            Some(view) => (view.uuid, view.hrid.clone()),
-            None => return Err(AcceptSuspectLinkError::ChildNotFound(child)),
+        let Some(child_uuid) = self.tree.find_by_hrid(&child).map(|child| child.uuid) else {
+            return Err(AcceptSuspectLinkError::ChildNotFound(child));
+        };
+        let Some(parent_uuid) = self.tree.find_by_hrid(&parent).map(|parent| parent.uuid) else {
+            return Err(AcceptSuspectLinkError::ParentNotFound(LoadError::NotFound));
         };
 
-        let (parent_uuid, parent_hrid) = match self.tree.find_by_hrid(&parent) {
-            Some(view) => (view.uuid, view.hrid.clone()),
-            None => return Err(AcceptSuspectLinkError::ParentNotFound(LoadError::NotFound)),
-        };
-
-        let has_link = self
-            .tree
-            .parents(child_uuid)
-            .into_iter()
-            .any(|parent| parent.uuid == parent_uuid);
-
-        if !has_link {
-            return Err(AcceptSuspectLinkError::LinkNotFound { child, parent });
-        }
-
-        let was_updated = self
-            .tree
-            .accept_suspect_link(child_uuid, parent_uuid)
-            .map_err(|e| match e {
-                crate::domain::AcceptLinkError::ParentNotFound(_) => {
-                    AcceptSuspectLinkError::ParentNotFound(LoadError::NotFound)
-                }
-                crate::domain::AcceptLinkError::ChildNotFound(uuid) => {
-                    // Shouldn't happen since we validated above, but handle it
-                    tracing::error!("Child {uuid} disappeared during accept operation");
-                    AcceptSuspectLinkError::ChildNotFound(child.clone())
-                }
-                crate::domain::AcceptLinkError::LinkNotFound {
-                    child: _,
-                    parent: _,
-                } => AcceptSuspectLinkError::LinkNotFound {
-                    child: child.clone(),
-                    parent: parent.clone(),
-                },
-            })?;
-
-        if !was_updated {
-            return Ok(AcceptResult::AlreadyUpToDate);
+        match self.tree.accept_suspect_link(child_uuid, parent_uuid) {
+            None => return Err(AcceptSuspectLinkError::LinkNotFound { child, parent }),
+            Some(false) => return Ok(AcceptResult::AlreadyUpToDate),
+            Some(true) => {}
         }
 
         self.mark_unsaved(child_uuid);
         let digits = self.config.digits();
         tracing::info!(
             "Accepted suspect link {} ← {}",
-            child_hrid.display(digits),
-            parent_hrid.display(digits)
+            child.display(digits),
+            parent.display(digits)
         );
 
         Ok(AcceptResult::Updated)

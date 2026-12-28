@@ -31,10 +31,9 @@ mod link;
 mod suspect;
 
 pub use error::{
-    AcceptLinkError, CycleError, LinkError, LinkRequirementError, RemoveRequirementError,
-    RenameError, TreeInsertError, UnlinkRequirementError,
+    CycleError, LinkError, LinkRequirementError, RemoveRequirementError, RenameError,
+    TreeInsertError, UnlinkRequirementError,
 };
-pub use link::LinkOutcome;
 pub use suspect::SuspectLink;
 
 /// An in-memory graph of requirement outlines.

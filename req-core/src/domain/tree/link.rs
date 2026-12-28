@@ -12,8 +12,6 @@ pub struct LinkOutcome {
     pub child_uuid: Uuid,
     /// HRID of the child requirement.
     pub child_hrid: Hrid,
-    /// UUID of the parent requirement.
-    pub parent_uuid: Uuid,
     /// HRID of the parent requirement.
     pub parent_hrid: Hrid,
     /// Whether the relationship already existed prior to linking.
@@ -64,7 +62,6 @@ impl Tree {
         Ok(LinkOutcome {
             child_uuid,
             child_hrid,
-            parent_uuid,
             parent_hrid,
             already_linked,
         })

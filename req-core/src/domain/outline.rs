@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::domain::Hrid;
 
-/// What the [`Tree`](crate::Tree) holds about a requirement: everything that is
-/// needed to answer questions about the whole set, but not the body.
+/// What a [`Directory`](crate::Directory) holds about a requirement: everything
+/// that is needed to answer questions about the whole set, but not the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outline {
     /// Globally unique, perpetually stable identifier.
@@ -25,8 +25,9 @@ pub struct Outline {
     pub fingerprint: String,
     /// The links to parents, as stored in this requirement.
     ///
-    /// The HRIDs can be out of date. [`Tree::parents`](crate::Tree::parents)
-    /// returns the current ones.
+    /// The HRIDs can be out of date.
+    /// [`Directory::parents`](crate::Directory::parents) returns the current
+    /// ones.
     pub parents: BTreeMap<Uuid, Parent>,
 }
 

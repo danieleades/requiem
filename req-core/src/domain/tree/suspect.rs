@@ -7,7 +7,7 @@
 use tracing::instrument;
 use uuid::Uuid;
 
-use super::{AcceptLinkError, Tree};
+use super::Tree;
 use crate::domain::{Hrid, Outline};
 
 /// A suspect link in the requirement graph.
@@ -122,38 +122,15 @@ impl Tree {
         suspect
     }
 
-    /// Update the fingerprint for a specific parent link.
+    /// Update the fingerprint stored in a link.
     ///
-    /// Returns `Ok(true)` if the fingerprint was updated, `Ok(false)` if
-    /// already up to date.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the child or parent requirement is not found, or if
-    /// the link doesn't exist.
-    pub fn accept_suspect_link(
-        &mut self,
-        child_uuid: Uuid,
-        parent_uuid: Uuid,
-    ) -> Result<bool, AcceptLinkError> {
-        let current = self
-            .get(parent_uuid)
-            .map(|parent| parent.fingerprint.clone());
-        let child = self
-            .outlines
-            .get_mut(&child_uuid)
-            .ok_or(AcceptLinkError::ChildNotFound(child_uuid))?;
-        let current = current.ok_or(AcceptLinkError::ParentNotFound(parent_uuid))?;
-        let link = child
-            .parents
-            .get_mut(&parent_uuid)
-            .ok_or(AcceptLinkError::LinkNotFound {
-                child: child_uuid,
-                parent: parent_uuid,
-            })?;
+    /// Returns whether it was outdated, or `None` if there is no such link.
+    pub fn accept_suspect_link(&mut self, child: Uuid, parent: Uuid) -> Option<bool> {
+        let current = self.get(parent)?.fingerprint.clone();
+        let link = self.outlines.get_mut(&child)?.parents.get_mut(&parent)?;
 
         let outdated = link.fingerprint != current;
         link.fingerprint = current;
-        Ok(outdated)
+        Some(outdated)
     }
 }

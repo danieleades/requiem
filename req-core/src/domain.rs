@@ -15,8 +15,9 @@ pub use config::{Config, InvalidDigits, KindMetadata};
 pub mod hrid;
 pub use hrid::{Error as HridError, FormattedHrid, Hrid};
 
-pub mod tree;
+mod tree;
+pub(crate) use tree::Tree;
 pub use tree::{
-    AcceptLinkError, CycleError, LinkRequirementError, ParentLink, RemoveRequirementError,
-    RenameError, SuspectLink, Tree, TreeInsertError, UnlinkRequirementError,
+    CycleError, LinkRequirementError, ParentLink, RemoveRequirementError, RenameError, SuspectLink,
+    TreeInsertError, UnlinkRequirementError,
 };
