@@ -24,6 +24,7 @@ use uuid::Uuid;
 use self::read::Unsaved;
 use crate::domain::{Config, Hrid, Outline, ParentLink, Tree};
 
+mod cache;
 mod delete;
 mod edit;
 mod flush;

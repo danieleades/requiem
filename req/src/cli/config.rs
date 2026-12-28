@@ -22,6 +22,7 @@ use crate::cli::terminal::Colorize;
 /// Available configuration keys:
 ///   `subfolders_are_namespaces`  Path mode (true) vs filename mode (false)
 ///   digits                      Number of digits for HRID padding (default: 3)
+///   cache                       Load faster when large (default: false)
 ///
 /// Note: Use 'req kind' commands to manage `allowed_kinds` configuration.
 pub struct Command {
@@ -38,7 +39,7 @@ enum ConfigCommand {
     Get {
         /// Configuration key to retrieve
         ///
-        /// Available keys: `subfolders_are_namespaces`, digits,
+        /// Available keys: `subfolders_are_namespaces`, digits, cache,
         /// `allowed_kinds`
         key: String,
     },
@@ -51,7 +52,7 @@ enum ConfigCommand {
     Set {
         /// Configuration key to set
         ///
-        /// Settable keys: `subfolders_are_namespaces`, digits
+        /// Settable keys: `subfolders_are_namespaces`, digits, cache
         key: String,
 
         /// Value to set
@@ -71,10 +72,12 @@ impl Command {
                 let message = set(&mut config, &key, &value)?;
                 save_config(root, &config)?;
                 writeln!(out, "{}", message.success())?;
-                writeln!(
-                    out,
-                    "Run 'req sync --what paths' to move any files that are now misplaced."
-                )?;
+                if key != "cache" {
+                    writeln!(
+                        out,
+                        "Run 'req sync --what paths' to move any files that are now misplaced."
+                    )?;
+                }
             }
         }
         Ok(())
@@ -94,6 +97,7 @@ fn show(config: &Config, out: &mut impl Write) -> io::Result<()> {
         }
     )?;
     writeln!(out, "  digits: {}", config.digits())?;
+    writeln!(out, "  cache: {}", config.cache())?;
     if config.allowed_kinds().is_empty() {
         writeln!(out, "  allowed_kinds: {} (all kinds allowed)", "[]".dim())?;
     } else {
@@ -106,6 +110,7 @@ fn get(config: &Config, key: &str, out: &mut impl Write) -> anyhow::Result<()> {
     match key {
         "subfolders_are_namespaces" => writeln!(out, "{}", config.subfolders_are_namespaces())?,
         "digits" => writeln!(out, "{}", config.digits())?,
+        "cache" => writeln!(out, "{}", config.cache())?,
         "allowed_kinds" if config.allowed_kinds().is_empty() => writeln!(out, "[]")?,
         "allowed_kinds" => {
             for kind in config.allowed_kinds() {
@@ -114,7 +119,7 @@ fn get(config: &Config, key: &str, out: &mut impl Write) -> anyhow::Result<()> {
         }
         _ => anyhow::bail!(
             "Unknown configuration key: '{key}'\nAvailable keys: subfolders_are_namespaces, \
-             digits, allowed_kinds"
+             digits, cache, allowed_kinds"
         ),
     }
     Ok(())
@@ -124,9 +129,7 @@ fn get(config: &Config, key: &str, out: &mut impl Write) -> anyhow::Result<()> {
 fn set(config: &mut Config, key: &str, value: &str) -> anyhow::Result<String> {
     match key {
         "subfolders_are_namespaces" => {
-            let value = value
-                .parse()
-                .map_err(|_| anyhow::anyhow!("Value must be 'true' or 'false'"))?;
+            let value = parse_bool(value)?;
             config.set_subfolders_are_namespaces(value);
             Ok(if value {
                 "Directory mode: path-based (namespaces are folders, as in system/USR/003.md)"
@@ -143,9 +146,26 @@ fn set(config: &mut Config, key: &str, value: &str) -> anyhow::Result<String> {
             config.set_digits(digits)?;
             Ok(format!("Digits: {digits}"))
         }
+        "cache" => {
+            let value = parse_bool(value)?;
+            config.set_cache(value);
+            Ok(if value {
+                "Cache: on (stored in .req/cache)"
+            } else {
+                "Cache: off (you can delete .req/cache)"
+            }
+            .to_string())
+        }
         "allowed_kinds" => anyhow::bail!("Use 'req kind' to change the allowed kinds"),
         _ => anyhow::bail!(
-            "Unknown configuration key: '{key}'\nSupported keys: subfolders_are_namespaces, digits"
+            "Unknown configuration key: '{key}'\nSupported keys: subfolders_are_namespaces, \
+             digits, cache"
         ),
     }
+}
+
+fn parse_bool(value: &str) -> anyhow::Result<bool> {
+    value
+        .parse()
+        .map_err(|_| anyhow::anyhow!("Value must be 'true' or 'false'"))
 }

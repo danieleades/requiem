@@ -171,6 +171,24 @@ digits = 4
 # Requirements display as USR-0001, USR-0002, etc.
 ```
 
+### `cache` (optional)
+
+```toml
+cache = true
+```
+
+**Type**: Boolean
+
+**Default**: `false`
+
+**Purpose**: Loads repositories with tens of thousands of requirements faster. Smaller ones don't need it.
+
+**Behavior**:
+- Everything except the requirement bodies is kept in `.req/cache/`, which Git ignores. You can delete it at any time.
+- Only files that have changed are loaded again. Commands that need a body, such as a text search, read it from its file.
+- Changes are found from each file's size and timestamps. On Windows, a change is missed if a program keeps the size and restores the old modification time.
+- `req validate` and the MCP server always read every file.
+
 ## Configuration Strategy
 
 ### Start Simple

@@ -11,7 +11,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use walkdir::WalkDir;
 use yaml_serde::Mapping;
 
-use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
+use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, cache, integrity};
 use crate::{
     Outline,
     domain::{Hrid, Tree, TreeInsertError},
@@ -111,7 +111,8 @@ impl fmt::Display for DirectoryLoadError {
 }
 
 impl Directory {
-    /// Opens a directory at the given path.
+    /// Opens a directory at the given path, using its cache if that is
+    /// configured.
     ///
     /// # Errors
     ///
@@ -121,17 +122,16 @@ impl Directory {
     /// - requirements have duplicate UUIDs or HRIDs, or disallowed kinds
     /// - the parent links form a cycle
     pub fn new(root: PathBuf) -> Result<Self, DirectoryLoadError> {
-        let directory = load(root)?.into_strict()?;
+        load(root, Source::Cache)?.into_strict()?.without_cycles()
+    }
 
-        let cycles = integrity::normalized_cycles(&directory);
-        if cycles.is_empty() {
-            Ok(directory)
-        } else {
-            Err(DirectoryLoadError::ParentCycles {
-                cycles,
-                digits: directory.config.digits(),
-            })
-        }
+    /// Opens a directory at the given path, always reading every file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error in the same cases as [`Self::new`].
+    pub fn new_uncached(root: PathBuf) -> Result<Self, DirectoryLoadError> {
+        load(root, Source::Files)?.into_strict()?.without_cycles()
     }
 
     /// Opens a directory at the given path, accepting cyclic parent links.
@@ -143,8 +143,28 @@ impl Directory {
     ///
     /// Returns an error in the same cases as [`Self::new`], except for cycles.
     pub fn new_allowing_cycles(root: PathBuf) -> Result<Self, DirectoryLoadError> {
-        load(root)?.into_strict()
+        load(root, Source::Cache)?.into_strict()
     }
+
+    fn without_cycles(self) -> Result<Self, DirectoryLoadError> {
+        let cycles = integrity::normalized_cycles(&self);
+        if cycles.is_empty() {
+            Ok(self)
+        } else {
+            Err(DirectoryLoadError::ParentCycles {
+                cycles,
+                digits: self.config.digits(),
+            })
+        }
+    }
+}
+
+/// Where to get the content of requirement files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    Files,
+    /// The cache for files that haven't changed, if it is configured.
+    Cache,
 }
 
 /// Everything found while reading a requirements root, before deciding which
@@ -192,18 +212,21 @@ impl Loaded {
 
 /// Read every requirement below the root, collecting problems with individual
 /// files rather than failing on them.
-pub(super) fn load(root: PathBuf) -> Result<Loaded, DirectoryLoadError> {
+pub(super) fn load(root: PathBuf, source: Source) -> Result<Loaded, DirectoryLoadError> {
     let config = load_config(&root).map_err(DirectoryLoadError::InvalidConfig)?;
-    let results: Vec<_> = collect_markdown_paths(&root)?
-        .par_iter()
-        .map(|path| load_outline(path))
-        .collect();
+    let files = collect_markdown_paths(&root)?;
+    let contents = if source == Source::Cache && config.cache() {
+        cache::read_outlines(&root, &files, read_outline)
+    } else {
+        files.par_iter().map(|path| read_outline(path)).collect()
+    };
 
-    let mut requirements = Vec::with_capacity(results.len());
+    let mut requirements = Vec::with_capacity(files.len());
     let mut unparseable = Vec::new();
-    for result in results {
-        match result {
-            Ok(requirement) => requirements.extend(requirement),
+    for (path, content) in files.into_iter().zip(contents) {
+        match content {
+            Ok(Some(outline)) => requirements.push((outline, path)),
+            Ok(None) => {}
             Err(file) => unparseable.push(file),
         }
     }
@@ -305,9 +328,9 @@ fn collect_markdown_paths(root: &PathBuf) -> Result<Vec<PathBuf>, DirectoryLoadE
     Ok(paths)
 }
 
-/// Load the outline of the requirement in a file, or `None` if it is another
+/// Read the outline of the requirement in a file, or `None` if it is another
 /// kind of markdown.
-fn load_outline(path: &Path) -> Result<Option<(Outline, PathBuf)>, UnparseableFile> {
+fn read_outline(path: &Path) -> Result<Option<Outline>, UnparseableFile> {
     let unparseable = |error, uuid| UnparseableFile {
         path: path.to_path_buf(),
         error,
@@ -321,7 +344,7 @@ fn load_outline(path: &Path) -> Result<Option<(Outline, PathBuf)>, UnparseableFi
         Ok(markdown::parse(text)?.into_outline())
     };
     let error = match parse() {
-        Ok(outline) => return Ok(Some((outline, path.to_path_buf()))),
+        Ok(outline) => return Ok(Some(outline)),
         Err(error) => error,
     };
 
@@ -523,11 +546,11 @@ mod tests {
         assert!(matches!(result, Err(DirectoryLoadError::Walk(_))));
     }
 
-    fn load_file(content: &[u8]) -> Result<Option<(Outline, PathBuf)>, UnparseableFile> {
+    fn load_file(content: &[u8]) -> Result<Option<Outline>, UnparseableFile> {
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("file.md");
         std::fs::write(&path, content).unwrap();
-        load_outline(&path)
+        read_outline(&path)
     }
 
     #[test]

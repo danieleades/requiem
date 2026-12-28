@@ -168,9 +168,10 @@ req config show
 req config get <KEY>
 req config set subfolders_are_namespaces <true|false>
 req config set digits <1-9>
+req config set cache <true|false>
 ```
 
-Shows or changes `.req/config.toml`. After a change, `req sync --what paths` moves files that are now misplaced. Use `req kind` for kinds.
+Shows or changes `.req/config.toml`. After a change to the layout or digits, `req sync --what paths` moves files that are now misplaced. For `cache`, see [the guide](../configuration/config-file.md#cache-optional). Use `req kind` for kinds.
 
 ### export summary
 

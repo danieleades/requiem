@@ -117,6 +117,9 @@ enum Versions {
 
         #[serde(default)]
         subfolders_are_namespaces: bool,
+
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cache: bool,
     },
 }
 
@@ -129,11 +132,13 @@ impl TryFrom<Versions> for Config {
             digits,
             allow_invalid: _,
             subfolders_are_namespaces,
+            cache,
         } = versions;
 
         let mut config = Self::default();
         config.set_digits(digits)?;
         config.set_subfolders_are_namespaces(subfolders_are_namespaces);
+        config.set_cache(cache);
         for entry in allowed_kinds {
             match entry {
                 AllowedKindEntry::Simple(kind) => {
@@ -170,6 +175,7 @@ impl From<&Config> for Versions {
             digits: config.digits(),
             allow_invalid: false, // No longer used
             subfolders_are_namespaces: config.subfolders_are_namespaces(),
+            cache: config.cache(),
         }
     }
 }

@@ -1,6 +1,6 @@
 # Version Control and CI
 
-Requirements are text files, so they can be branched, diffed, reviewed and tagged like code. Commit the `.req/` directory along with them.
+Requirements are text files, so they can be branched, diffed, reviewed and tagged like code. Commit the `.req/` directory along with them. Git ignores the [cache](../configuration/config-file.md#cache-optional) in it.
 
 ## Changing requirements
 
