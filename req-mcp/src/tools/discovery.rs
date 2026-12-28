@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use req_core::{Directory, Outline};
 use rmcp::{ErrorData as McpError, handler::server::wrapper::Parameters, model::CallToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -133,24 +134,20 @@ pub(super) async fn list_requirements(
     server
         .read(move |directory| {
             let digits = directory.config().digits();
-            let mut matches: Vec<_> = directory
+            let results = directory
                 .requirements()
                 .filter(|view| view.hrid.kind() == filter_kind)
                 .filter(|view| {
                     query.as_ref().is_none_or(|query| {
-                        view.content.title.to_lowercase().contains(query)
-                            || view.content.body.to_lowercase().contains(query)
+                        view.title.to_lowercase().contains(query)
+                            || directory
+                                .read(view)
+                                .is_ok_and(|full| full.body().to_lowercase().contains(query))
                     })
                 })
-                .collect();
-            // The store iterates in a different order after every reload.
-            matches.sort_by_key(|view| view.hrid);
-
-            let results = matches
-                .into_iter()
                 .map(|view| RequirementSummary {
-                    hrid: ReqMcpServer::format_hrid(view.hrid, digits),
-                    title: view.content.title.clone(),
+                    hrid: ReqMcpServer::format_hrid(&view.hrid, digits),
+                    title: view.title.clone(),
                 })
                 .collect();
 
@@ -171,6 +168,40 @@ pub(super) async fn list_requirements(
         .await
 }
 
+/// Read a requirement for a response.
+pub(super) fn requirement_details(
+    directory: &Directory,
+    outline: &Outline,
+) -> Result<RequirementDetails, McpError> {
+    let digits = directory.config().digits();
+    let requirement = directory.read(outline).map_err(|error| {
+        McpError::internal_error(
+            "the requirement could not be read",
+            Some(json!({
+                "hrid": ReqMcpServer::format_hrid(&outline.hrid, digits),
+                "reason": error.to_string()
+            })),
+        )
+    })?;
+
+    Ok(RequirementDetails {
+        hrid: ReqMcpServer::format_hrid(&outline.hrid, digits),
+        title: outline.title.clone(),
+        body: requirement.body().to_string(),
+        tags: outline.tags.iter().cloned().collect(),
+        parents: directory
+            .parents(outline.uuid)
+            .into_iter()
+            .map(|parent| ReqMcpServer::format_hrid(parent.hrid, digits))
+            .collect(),
+        children: directory
+            .children(outline.uuid)
+            .into_iter()
+            .map(|child| ReqMcpServer::format_hrid(&child.hrid, digits))
+            .collect(),
+    })
+}
+
 pub(super) async fn get_requirement(
     server: &ReqMcpServer,
     params: Parameters<GetRequirementParams>,
@@ -179,7 +210,6 @@ pub(super) async fn get_requirement(
 
     server
         .read(move |directory| {
-            let digits = directory.config().digits();
             let Some(view) = directory.find_by_hrid(&hrid) else {
                 return Err(McpError::resource_not_found(
                     "requirement not found",
@@ -187,29 +217,7 @@ pub(super) async fn get_requirement(
                 ));
             };
 
-            let view_title = view.content.title.clone();
-            let view_body = view.content.body.clone();
-            let view_tags: Vec<String> = view.content.tags.iter().cloned().collect();
-            let parents: Vec<String> = view
-                .parents
-                .iter()
-                .map(|(_, parent)| ReqMcpServer::format_hrid(&parent.hrid, digits))
-                .collect();
-
-            let children: Vec<String> = directory
-                .children_of(&hrid)
-                .iter()
-                .map(|child| ReqMcpServer::format_hrid(child, digits))
-                .collect();
-
-            let response = RequirementDetails {
-                hrid: ReqMcpServer::format_hrid(&hrid, digits),
-                title: view_title,
-                body: view_body,
-                tags: view_tags,
-                parents,
-                children,
-            };
+            let response = requirement_details(directory, view)?;
 
             let summary = format!("Fetched requirement {}", response.hrid);
             Ok((summary, response))

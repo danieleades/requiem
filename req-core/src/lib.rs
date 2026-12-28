@@ -6,7 +6,7 @@
 /// Domain types and business logic.
 pub mod domain;
 pub use domain::{
-    Config, Hrid, LinkRequirementError, Requirement, RequirementView, SuspectLink, Tree,
+    Config, Hrid, LinkRequirementError, Outline, ParentLink, Requirement, SuspectLink,
 };
 
 /// Filesystem storage and directory management for requirements.

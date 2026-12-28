@@ -178,7 +178,7 @@ fn reload(previous: &Directory) -> Result<Directory, String> {
 fn paths(directory: &Directory) -> impl Iterator<Item = &Path> {
     directory
         .requirements()
-        .filter_map(|requirement| directory.path_for(requirement.hrid))
+        .filter_map(|requirement| directory.path_for(&requirement.hrid))
 }
 
 fn task_failed(error: &tokio::task::JoinError) -> McpError {

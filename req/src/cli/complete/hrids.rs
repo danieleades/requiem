@@ -59,7 +59,7 @@ fn candidates(current: &OsStr) -> Vec<CompletionCandidate> {
         .map(|requirement| {
             (
                 requirement.hrid.display(digits).to_string(),
-                &requirement.content.title,
+                &requirement.title,
             )
         })
         .filter(|(hrid, _)| hrid.to_uppercase().starts_with(&current))

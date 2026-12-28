@@ -13,10 +13,7 @@ use std::{
 use super::write_atomically;
 use crate::{
     Requirement,
-    domain::{
-        Hrid, HridError,
-        requirement::{Content, Metadata, Parent as DomainParent},
-    },
+    domain::{Hrid, HridError, Outline, Parent as DomainParent},
 };
 
 mod content;
@@ -134,89 +131,58 @@ pub enum LoadError {
 }
 
 impl From<Requirement> for MarkdownRequirement {
-    fn from(req: Requirement) -> Self {
-        let Requirement {
-            content: Content { title, body, tags },
-            metadata:
-                Metadata {
-                    uuid,
-                    hrid,
-                    created,
-                    parents,
-                    extra_fields,
-                },
-        } = req;
-
-        let frontmatter = FrontMatter {
-            uuid,
-            created,
-            tags,
-            parents: parents
-                .into_iter()
-                .map(|(uuid, DomainParent { hrid, fingerprint })| Parent {
-                    uuid,
-                    fingerprint,
-                    hrid,
-                })
-                .collect(),
-            extra_fields,
-        };
+    fn from(requirement: Requirement) -> Self {
+        let (outline, body, extra_fields) = requirement.into_parts();
+        let parents = outline
+            .parents
+            .into_iter()
+            .map(|(uuid, DomainParent { hrid, fingerprint })| Parent {
+                uuid,
+                fingerprint,
+                hrid,
+            })
+            .collect();
 
         Self {
-            frontmatter,
-            hrid,
-            title,
+            frontmatter: FrontMatter {
+                uuid: outline.uuid,
+                created: outline.created,
+                tags: outline.tags,
+                parents,
+                extra_fields,
+            },
+            hrid: outline.hrid,
+            title: outline.title,
             body,
         }
     }
 }
 
-impl TryFrom<MarkdownRequirement> for Requirement {
-    type Error = HridError;
-
-    fn try_from(req: MarkdownRequirement) -> Result<Self, Self::Error> {
-        let MarkdownRequirement {
-            hrid,
-            frontmatter:
-                FrontMatter {
-                    uuid,
-                    created,
-                    tags,
-                    parents,
-                    extra_fields,
-                },
-            title,
-            body,
-        } = req;
-
-        let parent_map = parents
+impl From<MarkdownRequirement> for Requirement {
+    fn from(markdown: MarkdownRequirement) -> Self {
+        let frontmatter = markdown.frontmatter;
+        let parents = frontmatter
+            .parents
             .into_iter()
-            .map(|parent| {
-                let Parent {
-                    uuid,
-                    fingerprint,
-                    hrid: parent_hrid,
-                } = parent;
-                Ok((
-                    uuid,
-                    DomainParent {
-                        hrid: parent_hrid,
-                        fingerprint,
-                    },
-                ))
-            })
-            .collect::<Result<_, Self::Error>>()?;
+            .map(
+                |Parent {
+                     uuid,
+                     fingerprint,
+                     hrid,
+                 }| (uuid, DomainParent { hrid, fingerprint }),
+            )
+            .collect();
 
-        Ok(Self {
-            content: Content { title, body, tags },
-            metadata: Metadata {
-                uuid,
-                hrid,
-                created,
-                parents: parent_map,
-                extra_fields,
-            },
-        })
+        let outline = Outline {
+            uuid: frontmatter.uuid,
+            hrid: markdown.hrid,
+            title: markdown.title,
+            tags: frontmatter.tags,
+            created: frontmatter.created,
+            fingerprint: String::new(),
+            parents,
+        };
+        Self::from_parts(outline, markdown.body, frontmatter.extra_fields)
     }
 }
 
@@ -306,7 +272,7 @@ This is a paragraph.
     }
 
     #[test]
-    fn extra_fields_survive_the_tree() {
+    fn extra_fields_survive_conversion() {
         let plain = r"---
 _version: '1'
 uuid: 12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53
@@ -317,26 +283,17 @@ created: 2025-07-14T07:15:00Z
         let input = plain.replace("Z\n---", "Z\nowner: '1'\nnotes: |\n  text\n---");
         let read = |text: &str| {
             let markdown = MarkdownRequirement::parse(text).unwrap();
-            Requirement::try_from(markdown).unwrap()
+            Requirement::from(markdown)
         };
 
         let requirement = read(&input);
         assert_eq!(requirement.fingerprint(), read(plain).fingerprint());
 
-        let uuid = requirement.uuid();
-        let mut tree = crate::Tree::default();
-        tree.insert(requirement).unwrap();
-
-        for requirement in [
-            tree.requirement(uuid).unwrap().into_requirement(),
-            tree.iter().next().unwrap().into_requirement(),
-        ] {
-            let mut bytes = vec![];
-            MarkdownRequirement::from(requirement)
-                .write(&mut bytes, 3)
-                .unwrap();
-            assert_eq!(String::from_utf8(bytes).unwrap(), input);
-        }
+        let mut bytes = vec![];
+        MarkdownRequirement::from(requirement)
+            .write(&mut bytes, 3)
+            .unwrap();
+        assert_eq!(String::from_utf8(bytes).unwrap(), input);
     }
 
     #[test]

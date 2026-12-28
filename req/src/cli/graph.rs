@@ -56,18 +56,14 @@ impl Command {
 
         let requirements: BTreeMap<_, _> = directory
             .requirements()
-            .filter(|requirement| included.is_empty() || included.contains(requirement.hrid))
-            .map(|requirement| (requirement.hrid, requirement))
+            .filter(|requirement| included.is_empty() || included.contains(&requirement.hrid))
+            .map(|requirement| (&requirement.hrid, requirement))
             .collect();
 
         writeln!(out, "digraph requirements {{")?;
         writeln!(out, "  node [shape=box];")?;
         for (hrid, requirement) in &requirements {
-            let title = requirement
-                .content
-                .title
-                .replace('\\', r"\\")
-                .replace('"', "\\\"");
+            let title = requirement.title.replace('\\', r"\\").replace('"', "\\\"");
             let id = hrid.display(digits);
             writeln!(out, "  {} [label=\"{id}\\n{title}\"];", quote(hrid))?;
         }
@@ -78,8 +74,8 @@ impl Command {
             let mut parents = BTreeSet::new();
             for (uuid, stored) in &requirement.parents {
                 match directory.find_by_uuid(*uuid) {
-                    Some(parent) if requirements.contains_key(parent.hrid) => {
-                        parents.insert(quote(parent.hrid));
+                    Some(parent) if requirements.contains_key(&parent.hrid) => {
+                        parents.insert(quote(&parent.hrid));
                     }
                     None if !self.descendants => {
                         missing.insert(*uuid, &stored.hrid);

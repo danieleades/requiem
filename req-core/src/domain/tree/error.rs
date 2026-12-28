@@ -51,27 +51,6 @@ impl std::fmt::Display for TreeInsertError {
 
 impl std::error::Error for TreeInsertError {}
 
-/// Error type for accepting suspect links.
-#[derive(Debug, thiserror::Error)]
-pub enum AcceptLinkError {
-    /// The child requirement was not found in the tree.
-    #[error("Child requirement {0} not found")]
-    ChildNotFound(Uuid),
-
-    /// The parent requirement was not found in the tree.
-    #[error("Parent requirement {0} not found (may have failed to load or been deleted)")]
-    ParentNotFound(Uuid),
-
-    /// The link between child and parent does not exist.
-    #[error("No link exists between child {child} and parent {parent}")]
-    LinkNotFound {
-        /// The child UUID
-        child: Uuid,
-        /// The parent UUID
-        parent: Uuid,
-    },
-}
-
 /// Error type for linking requirements.
 #[derive(Debug, thiserror::Error)]
 pub enum LinkError {
@@ -170,8 +149,4 @@ pub enum RemoveRequirementError {
     /// The requirement was not found in the tree.
     #[error("Requirement with UUID {0} not found")]
     NotFound(Uuid),
-
-    /// The requirement exists, but the tree has no HRID recorded for it.
-    #[error("Requirement UUID {0} has no HRID mapping")]
-    MissingHrid(Uuid),
 }

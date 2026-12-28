@@ -44,7 +44,7 @@ impl Command {
                 self.old_hrid.display(digits),
                 self.new_hrid.display(digits)
             )?;
-            writeln!(out, "  Title: {}", req.content.title)?;
+            writeln!(out, "  Title: {}", req.title)?;
 
             if !children.is_empty() {
                 writeln!(

@@ -144,7 +144,7 @@ pub(super) fn links(directory: &Directory, problems: &LoadProblems) -> Vec<LinkI
     for req in directory.requirements() {
         for (parent_uuid, parent) in &req.parents {
             if directory.find_by_uuid(*parent_uuid).is_none() && !excluded.contains(parent_uuid) {
-                broken.push((req.hrid, parent.hrid.clone(), *parent_uuid));
+                broken.push((&req.hrid, parent.hrid.clone(), *parent_uuid));
             }
         }
     }

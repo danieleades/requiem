@@ -167,8 +167,8 @@ impl List {
     fn write_to(&self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let directory = Directory::new(root)?;
         let digits = directory.config().digits();
-        let entries = Entries::collect(&directory);
         let filters = Filters::new(self)?;
+        let entries = Entries::collect(&directory, filters.need_content())?;
 
         let mut rows = self.produce_rows(&entries, &filters, digits)?;
         if self.view != View::Tree {

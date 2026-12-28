@@ -1,5 +1,6 @@
 //! Cycle detection and prevention for the requirement graph.
 
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use uuid::Uuid;
 
 use super::{CycleError, Tree};
@@ -58,15 +59,13 @@ impl Tree {
     /// If the graph has edges: `A→B→C→A`, this returns `vec![vec![A, B, C, A]]`
     #[must_use]
     pub fn detect_cycles(&self) -> Vec<Vec<Hrid>> {
-        use std::collections::HashMap;
-
-        let mut colors: HashMap<Uuid, DfsColorForDetection> = HashMap::new();
+        let mut colors = FxHashMap::with_capacity_and_hasher(self.outlines.len(), FxBuildHasher);
         let mut cycles = Vec::new();
 
         // Start DFS from each unvisited node to ensure we find all cycles
-        for start_node in self.graph.nodes() {
-            if !colors.contains_key(&start_node) {
-                self.dfs_detect_cycles(start_node, &mut colors, &mut cycles);
+        for start_node in self.uuids.values() {
+            if !colors.contains_key(start_node) {
+                self.dfs_detect_cycles(*start_node, &mut colors, &mut cycles);
             }
         }
 
@@ -75,34 +74,25 @@ impl Tree {
 
     /// Iterative helper for three-color DFS cycle detection.
     ///
-    /// Each stack frame holds a node, its outgoing neighbours, and the index
-    /// of the next neighbour to visit, so deep parent chains cannot overflow
-    /// the call stack. The current DFS path is maintained to extract full
-    /// cycle information when back edges (edges to Gray nodes) are found.
+    /// Each stack frame holds a node and its unvisited parents, so deep parent
+    /// chains cannot overflow the call stack. The current DFS path is
+    /// maintained to extract full cycle information when back edges (edges to
+    /// Gray nodes) are found.
     fn dfs_detect_cycles(
         &self,
         start: Uuid,
-        colors: &mut std::collections::HashMap<Uuid, DfsColorForDetection>,
+        colors: &mut FxHashMap<Uuid, DfsColorForDetection>,
         cycles: &mut Vec<Vec<Hrid>>,
     ) {
         use self::DfsColorForDetection::{Black, Gray};
 
-        let neighbours_of =
-            |node: Uuid| -> Vec<Uuid> { self.graph.edges(node).map(|(_, p, _)| p).collect() };
-
-        let mut path: Vec<Uuid> = Vec::new();
-        let mut stack: Vec<(Uuid, Vec<Uuid>, usize)> = Vec::new();
-
+        let mut path: Vec<Uuid> = vec![start];
+        let mut stack = vec![(start, self.parent_uuids(start))];
         colors.insert(start, Gray);
-        path.push(start);
-        stack.push((start, neighbours_of(start), 0));
 
-        while let Some(frame) = stack.last_mut() {
-            let node = frame.0;
-            let next = frame.1.get(frame.2).copied();
-            frame.2 += 1;
-
-            let Some(parent_uuid) = next else {
+        while let Some((node, parents)) = stack.last_mut() {
+            let node = *node;
+            let Some(parent_uuid) = parents.next() else {
                 // All outgoing edges visited: mark Black and leave the node.
                 colors.insert(node, Black);
                 path.pop();
@@ -118,7 +108,7 @@ impl Tree {
                         let cycle_path: Vec<Hrid> = path[pos..]
                             .iter()
                             .chain(std::iter::once(&parent_uuid))
-                            .filter_map(|&uuid| self.hrids.get(&uuid).cloned())
+                            .filter_map(|&uuid| self.hrid(uuid).cloned())
                             .collect();
                         if !cycle_path.is_empty()
                             && !cycles.iter().any(|c| Self::cycles_equal(c, &cycle_path))
@@ -134,7 +124,7 @@ impl Tree {
                     // Unvisited node, descend
                     colors.insert(parent_uuid, Gray);
                     path.push(parent_uuid);
-                    stack.push((parent_uuid, neighbours_of(parent_uuid), 0));
+                    stack.push((parent_uuid, self.parent_uuids(parent_uuid)));
                 }
             }
         }
@@ -182,12 +172,12 @@ impl Tree {
             let path = self
                 .find_cycle_path(parent_uuid, child_uuid)
                 .iter()
-                .filter_map(|uuid| self.hrids.get(uuid).cloned())
+                .filter_map(|uuid| self.hrid(*uuid).cloned())
                 .collect();
 
             return Err(CycleError {
                 child_uuid,
-                child_hrid: self.hrids.get(&child_uuid).cloned(),
+                child_hrid: self.hrid(child_uuid).cloned(),
                 path,
             });
         }
@@ -197,10 +187,6 @@ impl Tree {
     /// Check if there's a path from source to target in the graph.
     fn can_reach(&self, source: Uuid, target: Uuid) -> bool {
         use std::collections::{HashSet, VecDeque};
-
-        if !self.graph.contains_node(source) {
-            return false;
-        }
 
         let mut visited = HashSet::new();
         let mut queue = VecDeque::new();
@@ -212,7 +198,7 @@ impl Tree {
                 return true;
             }
 
-            for (_, parent_uuid, _) in self.graph.edges(node) {
+            for parent_uuid in self.parent_uuids(node) {
                 if visited.insert(parent_uuid) {
                     queue.push_back(parent_uuid);
                 }
@@ -244,7 +230,7 @@ impl Tree {
                 return path;
             }
 
-            for (_, parent_uuid, _) in self.graph.edges(node) {
+            for parent_uuid in self.parent_uuids(node) {
                 if let std::collections::hash_map::Entry::Vacant(e) = parent_map.entry(parent_uuid)
                 {
                     e.insert(node);
@@ -269,11 +255,11 @@ mod tests {
         // Create two requirements
         let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
         let uuid_a = req_a.uuid();
-        tree.insert(req_a).unwrap();
+        tree.insert(req_a.outline().clone()).unwrap();
 
         let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
         let uuid_b = req_b.uuid();
-        tree.insert(req_b).unwrap();
+        tree.insert(req_b.outline().clone()).unwrap();
 
         // Create A → B and B → A (cycle)
         tree.upsert_parent_link(uuid_a, uuid_b, "fingerprint".to_string())
@@ -294,19 +280,19 @@ mod tests {
         // Create three requirements: A → B → C
         let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
         let uuid_a = req_a.uuid();
-        tree.insert(req_a).unwrap();
+        tree.insert(req_a.outline().clone()).unwrap();
 
         let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
         let uuid_b = req_b.uuid();
-        tree.insert(req_b).unwrap();
+        tree.insert(req_b.outline().clone()).unwrap();
 
         let req_c = Requirement::new("USR-003".parse().unwrap(), "C".to_string(), String::new());
         let uuid_c = req_c.uuid();
-        tree.insert(req_c).unwrap();
+        tree.insert(req_c.outline().clone()).unwrap();
 
         let req_d = Requirement::new("USR-004".parse().unwrap(), "D".to_string(), String::new());
         let uuid_d = req_d.uuid();
-        tree.insert(req_d).unwrap();
+        tree.insert(req_d.outline().clone()).unwrap();
 
         // Create A → B and B → C
         tree.upsert_parent_link(uuid_a, uuid_b, "fingerprint".to_string())
@@ -347,11 +333,11 @@ mod tests {
 
         let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
         let uuid_a = req_a.uuid();
-        tree.insert(req_a).unwrap();
+        tree.insert(req_a.outline().clone()).unwrap();
 
         let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
         let uuid_b = req_b.uuid();
-        tree.insert(req_b).unwrap();
+        tree.insert(req_b.outline().clone()).unwrap();
 
         // Create B → A (B depends on A)
         tree.upsert_parent_link(uuid_b, uuid_a, "fp".to_string())
@@ -372,19 +358,19 @@ mod tests {
         // Create chain: A → B → C → D
         let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
         let uuid_a = req_a.uuid();
-        tree.insert(req_a).unwrap();
+        tree.insert(req_a.outline().clone()).unwrap();
 
         let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
         let uuid_b = req_b.uuid();
-        tree.insert(req_b).unwrap();
+        tree.insert(req_b.outline().clone()).unwrap();
 
         let req_c = Requirement::new("USR-003".parse().unwrap(), "C".to_string(), String::new());
         let uuid_c = req_c.uuid();
-        tree.insert(req_c).unwrap();
+        tree.insert(req_c.outline().clone()).unwrap();
 
         let req_d = Requirement::new("USR-004".parse().unwrap(), "D".to_string(), String::new());
         let uuid_d = req_d.uuid();
-        tree.insert(req_d).unwrap();
+        tree.insert(req_d.outline().clone()).unwrap();
 
         // Create A → B, B → C, C → D
         tree.upsert_parent_link(uuid_a, uuid_b, "fp".to_string())
@@ -447,7 +433,7 @@ mod tests {
                 String::new(),
             );
             uuids.push(req.uuid());
-            tree.insert(req).unwrap();
+            tree.insert(req.outline().clone()).unwrap();
         }
         for pair in uuids.windows(2) {
             tree.upsert_parent_link(pair[0], pair[1], "fp".to_string())

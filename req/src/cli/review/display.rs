@@ -36,7 +36,7 @@ impl Requirement {
         Self {
             id: id.clone(),
             hrid: id.display(directory.config().digits()).to_string(),
-            title: directory.find_by_hrid(id).map(|r| r.content.title.clone()),
+            title: directory.find_by_hrid(id).map(|r| r.title.clone()),
             path: directory.path_for(id).map(|p| p.display().to_string()),
             kind: id.kind().to_string(),
         }

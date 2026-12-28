@@ -3,9 +3,10 @@
 use std::{collections::HashSet, fmt, io, path::PathBuf};
 
 use nonempty::NonEmpty;
+use rayon::iter::{Either, IntoParallelRefIterator, ParallelIterator};
 use uuid::Uuid;
 
-use super::Directory;
+use super::{Directory, read::Unsaved};
 use crate::{domain::Hrid, storage::MarkdownRequirement};
 
 /// Error type for flush failures.
@@ -40,7 +41,7 @@ impl fmt::Display for FlushError {
 }
 
 impl Directory {
-    /// Persist all dirty requirements to disk.
+    /// Persist all unsaved requirements to disk.
     ///
     /// Returns the HRIDs of the requirements that were written.
     ///
@@ -50,39 +51,56 @@ impl Directory {
     /// underlying IO error.
     pub fn flush(&mut self) -> Result<Vec<Hrid>, FlushError> {
         let digits = self.config.digits();
+
+        // Requirements may have been removed since they were changed.
+        self.unsaved
+            .retain(|uuid, _| self.tree.get(*uuid).is_some());
+
+        // Phase 1: read the rest of each requirement, before any file changes.
+        // Current parent HRIDs are always written.
+        for uuid in self.unsaved.keys() {
+            self.tree.refresh_parent_hrids(*uuid);
+        }
+        let (unreadable, read): (Vec<_>, Vec<_>) = self
+            .unsaved
+            .par_iter()
+            .filter_map(|(uuid, _)| self.tree.get(*uuid))
+            .map(|outline| self.read(outline))
+            .partition_map(Either::from);
+        let unreadable = unreadable
+            .into_iter()
+            .map(|error| (error.path().clone(), io::Error::other(error)))
+            .collect();
+        if let Some(failures) = NonEmpty::from_vec(unreadable) {
+            return Err(FlushError { failures });
+        }
+
         let mut failures: Vec<(PathBuf, io::Error)> = Vec::new();
         let mut flushed = Vec::new();
-
-        // Phase 1: resolve write targets. Computed fallback paths are recorded
-        // in `self.paths` so a later rename can find (and queue for deletion)
-        // the file this flush is about to create.
-        let dirty: Vec<_> = self.dirty.iter().copied().collect();
-        let mut writes: Vec<(Uuid, MarkdownRequirement, PathBuf)> = Vec::new();
-        for uuid in dirty {
-            let Some(requirement) = self.tree.requirement(uuid) else {
-                // Requirement was removed since being marked dirty.
-                self.dirty.remove(&uuid);
-                continue;
-            };
-            let requirement = requirement.into_requirement();
-            let canonical = self.canonical_path_for(requirement.hrid());
-            let path = self.paths.entry(uuid).or_insert(canonical).clone();
-            writes.push((uuid, requirement.into(), path));
-        }
+        let mut writes: Vec<(Uuid, MarkdownRequirement, PathBuf)> = read
+            .into_iter()
+            .map(|requirement| {
+                let uuid = requirement.uuid();
+                (uuid, requirement.into(), self.paths[&uuid].clone())
+            })
+            .collect();
         // Deterministic write order (and hence deterministic flushed output).
         writes.sort_by(|a, b| a.2.cmp(&b.2));
 
         // Phase 2: perform all writes (each atomic). A failure must not abort
         // the flush: skipping the reconciliation phase after a rename would
         // leave two files with the same UUID and wedge the next load.
-        for (uuid, requirement, path) in &writes {
-            match requirement.save_to_path(path, digits) {
+        for (uuid, requirement, path) in writes {
+            match requirement.save_to_path(&path, digits) {
                 Ok(()) => {
-                    self.dirty.remove(uuid);
-                    flushed.push(requirement.hrid.clone());
+                    self.unsaved.remove(&uuid);
+                    flushed.push(requirement.hrid);
                 }
                 Err(err) => {
-                    failures.push((path.clone(), err));
+                    failures.push((path, err));
+                    // Another requirement may have replaced its old file.
+                    self.unsaved
+                        .insert(uuid, Unsaved::InMemory(requirement.into()));
                 }
             }
         }
@@ -192,7 +210,7 @@ mod tests {
 
         let reloaded = Directory::new(dir.root.clone()).unwrap();
         let view = reloaded.find_by_hrid(doomed.hrid()).unwrap();
-        assert_eq!(*view.uuid, survivor.uuid());
+        assert_eq!(view.uuid, survivor.uuid());
     }
 
     #[test]
@@ -243,10 +261,10 @@ mod tests {
         dir.link_requirement(child.hrid(), parent.hrid()).unwrap();
         dir.flush().unwrap();
 
-        // Make the child's rewrite fail by replacing its file with a
-        // directory.
+        // Replace the child's file with a directory, so that it can't be read.
         let child_path = dir.root.join("REQ-001.md");
-        std::fs::remove_file(&child_path).unwrap();
+        let backup = dir.root.join("REQ-001.bak");
+        std::fs::rename(&child_path, &backup).unwrap();
         std::fs::create_dir(&child_path).unwrap();
 
         let deletion = dir
@@ -261,6 +279,7 @@ mod tests {
 
         // Unblock and retry: the flush converges.
         std::fs::remove_dir(&child_path).unwrap();
+        std::fs::rename(&backup, &child_path).unwrap();
         dir.flush().unwrap();
         assert!(!dir.root.join("SYS-001.md").exists());
         assert!(child_path.exists());

@@ -92,6 +92,10 @@ impl Filters {
         parts.join(", ")
     }
 
+    pub(super) const fn need_content(&self) -> bool {
+        self.contains.is_some() || self.regex.is_some()
+    }
+
     pub(super) fn matches(&self, entry: &Entry) -> bool {
         if !self.kinds.is_empty() {
             let kind = entry.hrid.kind().to_ascii_lowercase();

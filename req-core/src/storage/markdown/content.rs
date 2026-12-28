@@ -24,9 +24,7 @@ pub fn trim_empty_lines(s: &str) -> String {
         }
     }
     let mut text = s[start.unwrap_or(end)..end].replace("\r\n", "\n");
-    if text.ends_with('\n') {
-        text.pop();
-    }
+    text.truncate(text.trim_end_matches(['\r', '\n']).len());
     text
 }
 

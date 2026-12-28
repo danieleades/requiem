@@ -42,12 +42,12 @@ impl Command {
 
 #[cfg(test)]
 mod tests {
-    use req_core::{Directory, RequirementView};
+    use req_core::{Directory, Outline};
     use tempfile::tempdir;
 
     use super::Command;
 
-    fn collect_child<'a>(directory: &'a Directory, kind: &'a str) -> RequirementView<'a> {
+    fn collect_child<'a>(directory: &'a Directory, kind: &str) -> &'a Outline {
         directory
             .requirements()
             .find(|req| req.hrid.kind() == kind)
@@ -83,8 +83,8 @@ mod tests {
         assert!(
             reloaded_child
                 .parents
-                .iter()
-                .any(|(_uuid, info)| info.hrid == *parent.hrid())
+                .values()
+                .any(|info| info.hrid == *parent.hrid())
         );
     }
 }

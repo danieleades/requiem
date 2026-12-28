@@ -5,8 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::Directory;
-use crate::{domain::Hrid, storage::LoadError};
+use super::{Directory, read::Unsaved};
+use crate::{
+    domain::{Hrid, Outline},
+    storage::LoadError,
+};
 
 /// Result of accepting a suspect link.
 #[derive(Debug)]
@@ -118,8 +121,7 @@ impl Directory {
     pub fn check_hrid_drift(&self) -> Vec<Hrid> {
         self.tree
             .check_hrid_drift()
-            .filter_map(|uuid| self.tree.hrid(uuid))
-            .cloned()
+            .map(|outline| outline.hrid.clone())
             .collect()
     }
 
@@ -132,10 +134,10 @@ impl Directory {
     pub fn check_path_drift(&self) -> Vec<(Hrid, PathBuf, PathBuf)> {
         let mut misplaced = Vec::new();
 
-        for (uuid, hrid) in self.tree.hrids() {
+        for Outline { uuid, hrid, .. } in self.tree.iter() {
             let canonical = self.canonical_path_for(hrid);
 
-            if let Some(current) = self.paths.get(&uuid) {
+            if let Some(current) = self.paths.get(uuid) {
                 // Simple comparison - if paths differ, it's misplaced
                 // We compare the actual paths, not canonicalized, because we
                 // want to detect when a file is not at its canonical location
@@ -219,8 +221,11 @@ impl Directory {
             })?;
 
             // Update the paths map
-            if let Some(uuid) = self.tree.find_by_hrid(&hrid).map(|v| *v.uuid) {
+            if let Some(uuid) = self.tree.find_by_hrid(&hrid).map(|v| v.uuid) {
                 self.paths.insert(uuid, canonical_path.clone());
+                if let Some(Unsaved::InFile(path)) = self.unsaved.get_mut(&uuid) {
+                    path.clone_from(&canonical_path);
+                }
             }
 
             moved.push((hrid, current_path, canonical_path));
@@ -240,14 +245,12 @@ impl Directory {
     /// to disk. This method does *not* fail fast. That is, it will attempt
     /// to save all the requirements before returning the error.
     pub fn update_hrids(&mut self) -> Vec<Hrid> {
-        let updated: Vec<_> = self.tree.update_hrids().collect();
+        let updated = self.tree.update_hrids();
 
         for &uuid in &updated {
-            self.mark_dirty(uuid);
+            self.mark_unsaved(uuid);
         }
 
-        // Directly access HRIDs from the tree instead of constructing full
-        // RequirementViews
         updated
             .into_iter()
             .filter_map(|uuid| self.tree.hrid(uuid))
@@ -286,57 +289,25 @@ impl Directory {
         child: Hrid,
         parent: Hrid,
     ) -> Result<AcceptResult, AcceptSuspectLinkError> {
-        let (child_uuid, child_hrid) = match self.tree.find_by_hrid(&child) {
-            Some(view) => (*view.uuid, view.hrid.clone()),
-            None => return Err(AcceptSuspectLinkError::ChildNotFound(child)),
+        let Some(child_uuid) = self.tree.find_by_hrid(&child).map(|child| child.uuid) else {
+            return Err(AcceptSuspectLinkError::ChildNotFound(child));
+        };
+        let Some(parent_uuid) = self.tree.find_by_hrid(&parent).map(|parent| parent.uuid) else {
+            return Err(AcceptSuspectLinkError::ParentNotFound(LoadError::NotFound));
         };
 
-        let (parent_uuid, parent_hrid) = match self.tree.find_by_hrid(&parent) {
-            Some(view) => (*view.uuid, view.hrid.clone()),
-            None => return Err(AcceptSuspectLinkError::ParentNotFound(LoadError::NotFound)),
-        };
-
-        let has_link = self
-            .tree
-            .parents(child_uuid)
-            .into_iter()
-            .any(|(uuid, _)| uuid == parent_uuid);
-
-        if !has_link {
-            return Err(AcceptSuspectLinkError::LinkNotFound { child, parent });
+        match self.tree.accept_suspect_link(child_uuid, parent_uuid) {
+            None => return Err(AcceptSuspectLinkError::LinkNotFound { child, parent }),
+            Some(false) => return Ok(AcceptResult::AlreadyUpToDate),
+            Some(true) => {}
         }
 
-        let was_updated = self
-            .tree
-            .accept_suspect_link(child_uuid, parent_uuid)
-            .map_err(|e| match e {
-                crate::domain::AcceptLinkError::ParentNotFound(_) => {
-                    AcceptSuspectLinkError::ParentNotFound(LoadError::NotFound)
-                }
-                crate::domain::AcceptLinkError::ChildNotFound(uuid) => {
-                    // Shouldn't happen since we validated above, but handle it
-                    tracing::error!("Child {uuid} disappeared during accept operation");
-                    AcceptSuspectLinkError::ChildNotFound(child.clone())
-                }
-                crate::domain::AcceptLinkError::LinkNotFound {
-                    child: _,
-                    parent: _,
-                } => AcceptSuspectLinkError::LinkNotFound {
-                    child: child.clone(),
-                    parent: parent.clone(),
-                },
-            })?;
-
-        if !was_updated {
-            return Ok(AcceptResult::AlreadyUpToDate);
-        }
-
-        self.mark_dirty(child_uuid);
+        self.mark_unsaved(child_uuid);
         let digits = self.config.digits();
         tracing::info!(
             "Accepted suspect link {} ← {}",
-            child_hrid.display(digits),
-            parent_hrid.display(digits)
+            child.display(digits),
+            parent.display(digits)
         );
 
         Ok(AcceptResult::Updated)

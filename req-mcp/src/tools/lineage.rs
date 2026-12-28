@@ -107,10 +107,10 @@ pub(super) async fn get_parents(
                 ));
             };
 
-            let parents = view
-                .parents
-                .iter()
-                .map(|(_, parent)| ReqMcpServer::format_hrid(&parent.hrid, digits))
+            let parents = directory
+                .parents(view.uuid)
+                .into_iter()
+                .map(|parent| ReqMcpServer::format_hrid(parent.hrid, digits))
                 .collect();
 
             let response = GetParentsResponse {

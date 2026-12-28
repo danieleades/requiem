@@ -7,7 +7,7 @@ use req_core::{Directory, Hrid, LinkRequirementError};
 use rmcp::ErrorData as McpError;
 use serde_json::json;
 
-use super::discovery::RequirementDetails;
+use super::discovery::{self, RequirementDetails};
 use crate::server::ReqMcpServer;
 
 mod create;
@@ -61,31 +61,12 @@ fn requirement_details(
     hrid: &Hrid,
     digits: usize,
 ) -> Result<RequirementDetails, McpError> {
-    let Some(view) = directory.find_by_hrid(hrid) else {
+    let Some(outline) = directory.find_by_hrid(hrid) else {
         return Err(McpError::internal_error(
             "requirement could not be reloaded",
             Some(json!({ "hrid": ReqMcpServer::format_hrid(hrid, digits) })),
         ));
     };
 
-    let parents = view
-        .parents
-        .iter()
-        .map(|(_, parent)| ReqMcpServer::format_hrid(&parent.hrid, digits))
-        .collect();
-
-    let children = directory
-        .children_of(hrid)
-        .iter()
-        .map(|child| ReqMcpServer::format_hrid(child, digits))
-        .collect();
-
-    Ok(RequirementDetails {
-        hrid: ReqMcpServer::format_hrid(hrid, digits),
-        title: view.content.title.clone(),
-        body: view.content.body.clone(),
-        tags: view.content.tags.iter().cloned().collect(),
-        parents,
-        children,
-    })
+    discovery::requirement_details(directory, outline)
 }

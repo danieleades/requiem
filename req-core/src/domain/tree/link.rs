@@ -2,8 +2,8 @@
 
 use uuid::Uuid;
 
-use super::{EdgeData, LinkError, LinkRequirementError, RenameError, Tree, UnlinkRequirementError};
-use crate::domain::Hrid;
+use super::{LinkError, LinkRequirementError, RenameError, Tree, UnlinkRequirementError};
+use crate::domain::{Hrid, Parent};
 
 /// Result of linking two requirements together.
 #[derive(Debug)]
@@ -12,8 +12,6 @@ pub struct LinkOutcome {
     pub child_uuid: Uuid,
     /// HRID of the child requirement.
     pub child_hrid: Hrid,
-    /// UUID of the parent requirement.
-    pub parent_uuid: Uuid,
     /// HRID of the parent requirement.
     pub parent_hrid: Hrid,
     /// Whether the relationship already existed prior to linking.
@@ -37,22 +35,21 @@ impl Tree {
             let view = self
                 .find_by_hrid(child)
                 .ok_or_else(|| LinkRequirementError::ChildNotFound(child.clone()))?;
-            (*view.uuid, view.hrid.clone())
+            (view.uuid, view.hrid.clone())
         };
 
         let (parent_uuid, parent_hrid, parent_fingerprint) = {
             let view = self
                 .find_by_hrid(parent)
                 .ok_or_else(|| LinkRequirementError::ParentNotFound(parent.clone()))?;
-            (*view.uuid, view.hrid.clone(), view.fingerprint())
+            (view.uuid, view.hrid.clone(), view.fingerprint.clone())
         };
 
         // Check if this link would create a cycle
         self.check_would_create_cycle(child_uuid, parent_uuid)?;
 
-        let already_linked = self.graph.contains_edge(child_uuid, parent_uuid);
-
-        self.upsert_parent_link(child_uuid, parent_uuid, parent_fingerprint)
+        let already_linked = self
+            .upsert_parent_link(child_uuid, parent_uuid, parent_fingerprint)
             .map_err(|error| match error {
                 LinkError::ChildNotFound(_) => {
                     LinkRequirementError::ChildNotFound(child_hrid.clone())
@@ -65,7 +62,6 @@ impl Tree {
         Ok(LinkOutcome {
             child_uuid,
             child_hrid,
-            parent_uuid,
             parent_hrid,
             already_linked,
         })
@@ -86,29 +82,30 @@ impl Tree {
         parent: &Hrid,
     ) -> Result<Uuid, UnlinkRequirementError> {
         let child_uuid = self
-            .hrid_to_uuid
+            .uuids
             .get(child)
             .copied()
             .ok_or_else(|| UnlinkRequirementError::ChildNotFound(child.clone()))?;
 
         let parent_uuid = self
-            .hrid_to_uuid
+            .uuids
             .get(parent)
             .copied()
             .ok_or_else(|| UnlinkRequirementError::ParentNotFound(parent.clone()))?;
 
-        // Check if the edge exists
-        if !self.graph.contains_edge(child_uuid, parent_uuid) {
+        let removed = self
+            .outlines
+            .get_mut(&child_uuid)
+            .and_then(|child| child.parents.remove(&parent_uuid));
+        if removed.is_none() {
             return Err(UnlinkRequirementError::LinkNotFound {
                 child: child.clone(),
                 parent: parent.clone(),
             });
         }
+        self.forget_child(parent_uuid, child_uuid);
 
-        // Remove the edge
-        self.graph.remove_edge(child_uuid, parent_uuid);
-
-        // Return child UUID so Directory can mark it dirty
+        // Return child UUID so Directory can mark it unsaved
         Ok(child_uuid)
     }
 
@@ -116,11 +113,10 @@ impl Tree {
     ///
     /// This updates:
     /// - The HRID mapping for the requirement
-    /// - All parent edges that reference this requirement (so children's parent
-    ///   HRIDs are updated)
+    /// - The parent HRIDs stored in its children
     ///
     /// Returns the UUID of the renamed requirement and a list of children UUIDs
-    /// (which need to be marked dirty since their parent HRID changed).
+    /// (which need to be saved since their parent HRID changed).
     ///
     /// # Errors
     ///
@@ -134,35 +130,25 @@ impl Tree {
     ) -> Result<(Uuid, Vec<Uuid>), RenameError> {
         // Check old HRID exists
         let uuid = self
-            .hrid_to_uuid
+            .uuids
             .get(old_hrid)
             .copied()
             .ok_or_else(|| RenameError::NotFound(old_hrid.clone()))?;
 
         // Check new HRID doesn't exist
-        if self.hrid_to_uuid.contains_key(new_hrid) {
+        if self.uuids.contains_key(new_hrid) {
             return Err(RenameError::HridExists(new_hrid.clone()));
         }
 
-        // Update HRID mappings
-        self.hrids.insert(uuid, new_hrid.clone());
-        self.hrid_to_uuid.remove(old_hrid);
-        self.hrid_to_uuid.insert(new_hrid.clone(), uuid);
+        self.uuids.remove(old_hrid);
+        self.uuids.insert(new_hrid.clone(), uuid);
+        if let Some(outline) = self.outlines.get_mut(&uuid) {
+            outline.hrid = new_hrid.clone();
+        }
 
-        // Find all children (incoming edges where this requirement is the
-        // parent)
-        let children: Vec<Uuid> = self
-            .graph
-            .edges_directed(uuid, petgraph::Direction::Incoming)
-            .map(|(child_uuid, _, _)| child_uuid)
-            .collect();
-
-        // Update all edges where this requirement is referenced as a parent
-        // We need to update the EdgeData to have the new parent HRID
-        for child_uuid in &children {
-            if let Some(edge_data) = self.graph.edge_weight_mut(*child_uuid, uuid) {
-                edge_data.parent_hrid = new_hrid.clone();
-            }
+        let children: Vec<Uuid> = self.child_uuids(uuid).collect();
+        for child in &children {
+            self.refresh_parent_hrids(*child);
         }
 
         Ok((uuid, children))
@@ -183,30 +169,24 @@ impl Tree {
         parent_uuid: Uuid,
         fingerprint: String,
     ) -> Result<bool, LinkError> {
-        // Validate both UUIDs exist in requirements first
-        if !self.requirements.contains_key(&child_uuid) {
-            return Err(LinkError::ChildNotFound(child_uuid));
-        }
-        if !self.requirements.contains_key(&parent_uuid) {
-            return Err(LinkError::ParentNotFound(parent_uuid));
-        }
-
-        // Ensure both nodes exist in the graph; GraphMap::add_node is
-        // idempotent.
-        self.graph.add_node(child_uuid);
-        self.graph.add_node(parent_uuid);
-
-        let parent_hrid = self
-            .hrids
-            .get(&parent_uuid)
-            .ok_or(LinkError::ParentNotFound(parent_uuid))?;
-
-        let edge = EdgeData {
-            parent_hrid: parent_hrid.clone(),
+        let parent_hrid = self.hrid(parent_uuid).cloned();
+        let child = self
+            .outlines
+            .get_mut(&child_uuid)
+            .ok_or(LinkError::ChildNotFound(child_uuid))?;
+        let link = Parent {
+            hrid: parent_hrid.ok_or(LinkError::ParentNotFound(parent_uuid))?,
             fingerprint,
         };
 
-        Ok(self.graph.add_edge(child_uuid, parent_uuid, edge).is_some())
+        let replaced = child.parents.insert(parent_uuid, link).is_some();
+        if !replaced {
+            self.children
+                .entry(parent_uuid)
+                .or_default()
+                .push(child_uuid);
+        }
+        Ok(replaced)
     }
 }
 
@@ -228,7 +208,7 @@ mod tests {
             String::new(),
         );
         let child_uuid = child_req.uuid();
-        tree.insert(child_req).unwrap();
+        tree.insert(child_req.outline().clone()).unwrap();
 
         // Try to link to a parent UUID that doesn't exist in the tree
         let missing_parent_uuid = uuid::Uuid::new_v4();
@@ -263,7 +243,7 @@ mod tests {
             String::new(),
         );
         let parent_uuid = parent_req.uuid();
-        tree.insert(parent_req).unwrap();
+        tree.insert(parent_req.outline().clone()).unwrap();
 
         // Try to link a child UUID that doesn't exist
         let missing_child_uuid = uuid::Uuid::new_v4();
@@ -297,7 +277,7 @@ mod tests {
             String::new(),
         );
         let parent_uuid = parent_req.uuid();
-        tree.insert(parent_req).unwrap();
+        tree.insert(parent_req.outline().clone()).unwrap();
 
         let child_req = Requirement::new(
             "USR-001".parse().unwrap(),
@@ -305,7 +285,7 @@ mod tests {
             String::new(),
         );
         let child_uuid = child_req.uuid();
-        tree.insert(child_req).unwrap();
+        tree.insert(child_req.outline().clone()).unwrap();
 
         // This should succeed
         let result =
@@ -323,7 +303,7 @@ mod tests {
         // Verify the link was created
         let parents = tree.parents(child_uuid);
         assert_eq!(parents.len(), 1, "Child should have one parent");
-        assert_eq!(parents[0].0, parent_uuid, "Parent UUID should match");
+        assert_eq!(parents[0].uuid, parent_uuid, "Parent UUID should match");
     }
     /// A tree holding `USR-001` linked to parent `SYS-001`.
     fn linked_tree() -> (Tree, Hrid, Hrid) {
@@ -331,8 +311,8 @@ mod tests {
         let parent: Hrid = "SYS-001".parse().unwrap();
         let mut tree = Tree::default();
         for hrid in [&child, &parent] {
-            tree.insert(Requirement::new(hrid.clone(), String::new(), String::new()))
-                .unwrap();
+            let requirement = Requirement::new(hrid.clone(), String::new(), String::new());
+            tree.insert(requirement.outline().clone()).unwrap();
         }
         tree.link_requirement(&child, &parent).unwrap();
         (tree, child, parent)
