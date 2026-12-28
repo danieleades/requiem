@@ -88,6 +88,7 @@
     - [CORE-SYS-033: Lowercase Namespace Handling](./requirements/CORE/SYS/033.md)
     - [CORE-SYS-035: MdBook Navigation Synchronization](./requirements/CORE/SYS/035.md)
     - [CORE-SYS-036: Recognising Requirement Files](./requirements/CORE/SYS/036.md)
+    - [CORE-SYS-037: Requirement Cache](./requirements/CORE/SYS/037.md)
   - [USR]()
     - [CORE-USR-001: Plain Text Storage](./requirements/CORE/USR/001.md)
     - [CORE-USR-002: Unique and Stable Identifiers](./requirements/CORE/USR/002.md)

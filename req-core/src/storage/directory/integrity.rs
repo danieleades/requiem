@@ -104,6 +104,8 @@ impl Directory {
     /// Opens a directory at the given path, collecting structural problems
     /// instead of failing on them.
     ///
+    /// Always reads every file, so that problems can't be hidden by a cache.
+    ///
     /// # Errors
     ///
     /// Returns an error if the configuration is invalid or the directory cannot
@@ -114,7 +116,7 @@ impl Directory {
             unparseable,
             disallowed_kinds,
             duplicates,
-        } = load::load(root)?;
+        } = load::load(root, load::Source::Files)?;
 
         let problems = LoadProblems {
             unparseable,

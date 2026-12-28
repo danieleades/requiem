@@ -301,6 +301,23 @@ See [Changing layout](../configuration/directory-structure.md#changing-layout).
 - Must be boolean
 - Case-sensitive: `true` or `false` (lowercase)
 
+### `cache`
+
+Keep a cache, to load large repositories faster.
+
+**Type**: Boolean
+
+**Required**: No
+
+**Default**: `false`
+
+**Example**:
+```toml
+cache = true
+```
+
+See [the guide](../configuration/config-file.md#cache-optional) for when to use it.
+
 ## Minimal Configuration
 
 Smallest valid configuration:
@@ -313,6 +330,7 @@ All other fields use defaults:
 - `allowed_kinds = []` (all kinds allowed)
 - `digits = 3`
 - `subfolders_are_namespaces = false`
+- `cache = false`
 
 ## Default Configuration
 
@@ -323,6 +341,7 @@ _version = "1"
 allowed_kinds = []
 digits = 3
 subfolders_are_namespaces = false
+cache = false
 ```
 
 ## Configuration Examples
@@ -440,6 +459,7 @@ allowed_kinds = []  # Allow all kinds
 - `allowed_kinds`: Restrict requirement kinds (default: `[]`, allow all)
 - `digits`: HRID digit padding (default: `3`)
 - `subfolders_are_namespaces`: Use path-based structure (default: `false`)
+- `cache`: Load large repositories faster (default: `false`)
 
 **Defaults**:
 - All kinds allowed

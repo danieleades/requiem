@@ -2,11 +2,13 @@
 
 use std::{fmt, num::NonZeroUsize, ops::Deref, str::FromStr};
 
+use borsh::{BorshDeserialize, BorshSerialize};
+
 /// A validated namespace segment (allows lowercase/mixed-case alphabetic).
 ///
 /// Used for HRID namespace segments to allow human-friendly names like `auth`,
 /// `api`, etc. while keeping kinds (e.g., `USR`, `SYS`) uppercase.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, BorshSerialize, BorshDeserialize)]
 pub struct NamespaceSegment(String);
 
 impl NamespaceSegment {
@@ -81,7 +83,7 @@ impl FromStr for NamespaceSegment {
 ///
 /// Used for HRID kinds (e.g., `USR`, `SYS`) to ensure they conform to the
 /// required uppercase format.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, BorshSerialize, BorshDeserialize)]
 pub struct KindString(String);
 
 impl KindString {
@@ -165,7 +167,7 @@ pub struct InvalidKindError(String);
 /// - `ID` is a positive non-zero integer (e.g. `001`, `123`)
 ///
 /// Examples: `USR-001`, `SYS-099`, `auth-api-SYS-005`
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, BorshSerialize, BorshDeserialize)]
 pub struct Hrid {
     namespace: Vec<NamespaceSegment>,
     kind: KindString,

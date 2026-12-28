@@ -47,7 +47,7 @@ impl ServerState {
     ///
     /// Returns an error if the directory cannot be loaded.
     pub fn new(root: impl AsRef<Path>) -> anyhow::Result<Self> {
-        let directory = Directory::new(root.as_ref().to_path_buf())?;
+        let directory = Directory::new_uncached(root.as_ref().to_path_buf())?;
         tracing::info!("Loaded {} requirements", directory.requirements().count());
         Ok(Self {
             last_good: Arc::new(Mutex::new(directory)),
@@ -141,7 +141,7 @@ impl ServerState {
 
 /// Load the current disk state, rejecting states that look half-written.
 ///
-/// `Directory::new` treats a missing root as an empty store, and skips files
+/// `Directory` treats a missing root as an empty store, and skips files
 /// without a `_version`, such as a truncated requirement. Either would make
 /// existing requirements appear to have been deleted.
 fn reload(previous: &Directory) -> Result<Directory, String> {
@@ -150,7 +150,7 @@ fn reload(previous: &Directory) -> Result<Directory, String> {
         return Err(format!("{} is not a directory", root.display()));
     }
 
-    let current = Directory::new(root.to_path_buf()).map_err(|error| error.to_string())?;
+    let current = Directory::new_uncached(root.to_path_buf()).map_err(|error| error.to_string())?;
 
     let loaded: HashSet<&Path> = paths(&current).collect();
     let mut unreadable: Vec<PathBuf> = paths(previous)

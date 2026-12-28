@@ -42,6 +42,9 @@ pub struct Config {
     ///   Example: `system/auth/USR/001.md` -> HRID is `system-auth-USR-001`
     ///   (The format is inferred: numeric filename means KIND in parent folder)
     subfolders_are_namespaces: bool,
+
+    /// Whether to cache requirement outlines.
+    cache: bool,
 }
 
 /// The number of digits is out of range.
@@ -56,6 +59,7 @@ impl Default for Config {
             kind_metadata: HashMap::new(),
             digits: 3,
             subfolders_are_namespaces: false,
+            cache: false,
         }
     }
 }
@@ -102,6 +106,12 @@ impl Config {
         self.subfolders_are_namespaces
     }
 
+    /// Whether to cache requirement outlines.
+    #[must_use]
+    pub const fn cache(&self) -> bool {
+        self.cache
+    }
+
     /// Sets the number of digits for padding HRID IDs.
     ///
     /// # Errors
@@ -118,6 +128,11 @@ impl Config {
     /// Sets the `subfolders_are_namespaces` configuration option.
     pub const fn set_subfolders_are_namespaces(&mut self, value: bool) {
         self.subfolders_are_namespaces = value;
+    }
+
+    /// Sets whether to cache requirement outlines.
+    pub const fn set_cache(&mut self, value: bool) {
+        self.cache = value;
     }
 
     /// Adds a kind to the allowed kinds list.

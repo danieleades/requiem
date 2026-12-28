@@ -70,3 +70,22 @@ fn settings_can_be_changed_without_init() {
     assert_code(&req(&missing, &["config", "set", "digits", "4"]), 1);
     assert!(!missing.exists());
 }
+
+#[test]
+fn the_cache_is_opt_in_and_not_used_to_validate() {
+    let tmp = TempDir::new().unwrap();
+    let cache = tmp.path().join(".req/cache");
+    req_ok(tmp.path(), &["create", "USR", "--title", "A"]);
+    let expected = req_ok(tmp.path(), &["list"]);
+    assert!(!cache.exists());
+
+    let message = req_ok(tmp.path(), &["config", "set", "cache", "true"]);
+    assert!(!message.contains("req sync"), "{message}");
+    assert_eq!(req_ok(tmp.path(), &["config", "get", "cache"]), "true\n");
+    req_ok(tmp.path(), &["validate"]);
+    assert!(!cache.exists());
+
+    assert_eq!(req_ok(tmp.path(), &["list"]), expected);
+    let ignore = std::fs::read_to_string(cache.join(".gitignore")).unwrap();
+    assert_eq!(ignore, "*\n");
+}
