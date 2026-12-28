@@ -890,6 +890,7 @@ dependencies = [
  "clap_complete",
  "jiff",
  "owo-colors",
+ "rayon",
  "regex",
  "requirements-manager-core",
  "serde",

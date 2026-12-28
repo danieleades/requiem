@@ -1,12 +1,17 @@
-//! Filtering of list entries.
+//! Selecting the requirements that match the filters.
+
+use std::collections::HashSet;
 
 use anyhow::Context;
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use regex::Regex;
+use req_core::{Directory, Outline};
+use uuid::Uuid;
 
-use super::{List, entry::Entry};
+use super::List;
 
 /// Compiled filters derived from the command-line arguments.
-#[derive(Debug, Clone)]
+#[derive(Debug, Default)]
 pub(super) struct Filters {
     pub(super) kinds: Vec<String>,
     pub(super) namespaces: Vec<String>,
@@ -15,6 +20,21 @@ pub(super) struct Filters {
     pub(super) leaves: bool,
     pub(super) contains: Option<String>,
     pub(super) regex: Option<Regex>,
+}
+
+/// The requirements that match the filters.
+pub(super) enum Selection {
+    All,
+    Only(HashSet<Uuid>),
+}
+
+impl Selection {
+    pub(super) fn contains(&self, outline: &Outline) -> bool {
+        match self {
+            Self::All => true,
+            Self::Only(uuids) => uuids.contains(&outline.uuid),
+        }
+    }
 }
 
 impl Filters {
@@ -92,75 +112,58 @@ impl Filters {
         parts.join(", ")
     }
 
-    pub(super) const fn need_content(&self) -> bool {
-        self.contains.is_some() || self.regex.is_some()
+    /// Find the requirements that match every filter.
+    pub(super) fn select(&self, directory: &Directory) -> anyhow::Result<Selection> {
+        if !self.any() {
+            return Ok(Selection::All);
+        }
+        let outlines: Vec<_> = directory.requirements().collect();
+        let uuids = outlines
+            .into_par_iter()
+            .filter(|outline| self.matches_outline(directory, outline))
+            .filter_map(|outline| match self.matches_text(directory, outline) {
+                Ok(matches) => matches.then_some(Ok(outline.uuid)),
+                Err(error) => Some(Err(error)),
+            })
+            .collect::<anyhow::Result<_>>()?;
+        Ok(Selection::Only(uuids))
     }
 
-    pub(super) fn matches(&self, entry: &Entry) -> bool {
-        if !self.kinds.is_empty() {
-            let kind = entry.hrid.kind().to_ascii_lowercase();
-            if !self.kinds.iter().any(|k| k == &kind) {
-                return false;
-            }
-        }
+    /// Whether a requirement matches the filters that don't need its body.
+    fn matches_outline(&self, directory: &Directory, outline: &Outline) -> bool {
+        // The filter values are lowercase.
+        let any = |filter: &[String], values: &[&str]| {
+            filter.is_empty()
+                || values
+                    .iter()
+                    .any(|value| filter.contains(&value.to_ascii_lowercase()))
+        };
+        let tags: Vec<_> = outline.tags.iter().map(String::as_str).collect();
 
-        if !self.namespaces.is_empty() {
-            let namespace: Vec<String> = entry
-                .hrid
-                .namespace()
-                .into_iter()
-                .map(str::to_ascii_lowercase)
-                .collect();
-            if !self
-                .namespaces
-                .iter()
-                .any(|ns| namespace.iter().any(|segment| segment == ns))
-            {
-                return false;
-            }
-        }
+        any(&self.kinds, &[outline.hrid.kind()])
+            && any(&self.namespaces, &outline.hrid.namespace())
+            && any(&self.tags, &tags)
+            && (!self.orphans || outline.parents.is_empty())
+            && (!self.leaves || directory.children(outline.uuid).is_empty())
+    }
 
-        if !self.tags.is_empty() {
-            let tag_set: Vec<String> = entry
-                .tags
-                .iter()
-                .map(String::as_str)
-                .map(str::to_ascii_lowercase)
-                .collect();
-            if !self
-                .tags
-                .iter()
-                .any(|tag| tag_set.iter().any(|entry_tag| entry_tag == tag))
-            {
-                return false;
-            }
-        }
-
-        if self.orphans && !entry.parents.is_empty() {
-            return false;
-        }
-
-        if self.leaves && !entry.children.is_empty() {
-            return false;
-        }
+    /// Whether the heading and body of a requirement match the text filters.
+    fn matches_text(&self, directory: &Directory, outline: &Outline) -> anyhow::Result<bool> {
+        let hrid = outline.hrid.display(directory.config().digits());
+        let heading = format!("# {hrid} {}", outline.title);
 
         if let Some(search) = &self.contains {
-            let title = entry.title.to_ascii_lowercase();
-            if title.contains(search) {
-                // already matched
-            } else if !entry.content.to_ascii_lowercase().contains(search) {
-                return false;
-            }
+            let matches = |text: &str| text.to_ascii_lowercase().contains(search);
+            // Reading the body is slow, so try the heading first.
+            return Ok(matches(&heading)
+                || matches(&format!("{heading}\n\n{}", directory.read(outline)?.body())));
         }
-
         if let Some(regex) = &self.regex {
-            let haystack = format!("{}\n{}", entry.title, entry.content);
-            if !regex.is_match(&haystack) {
-                return false;
-            }
+            let title = &outline.title;
+            let requirement = directory.read(outline)?;
+            return Ok(regex.is_match(&format!("{title}\n{heading}\n\n{}", requirement.body())));
         }
-
-        true
+        Ok(true)
     }
 }
 
@@ -169,21 +172,21 @@ mod tests {
     use regex::Regex;
 
     use super::{
-        super::fixtures::{CHILD, LEAF, ROOT, SIBLING, entries, no_filters},
+        super::fixtures::{CHILD, LEAF, ROOT, SIBLING, store},
         Filters,
     };
 
     #[test]
-    fn each_filter_selects_the_expected_entries() {
-        let entries = entries();
+    fn each_filter_selects_the_expected_requirements() {
+        let (_tmp, directory) = store();
         let list = |value: &str| vec![value.to_string()];
         let cases = [
-            ("none", no_filters(), vec![ROOT, CHILD, SIBLING, LEAF]),
+            ("none", Filters::default(), vec![ROOT, CHILD, SIBLING, LEAF]),
             (
                 "kind",
                 Filters {
                     kinds: list("usr"),
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![LEAF],
             ),
@@ -191,7 +194,7 @@ mod tests {
                 "namespace",
                 Filters {
                     namespaces: list("auth"),
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![LEAF],
             ),
@@ -199,7 +202,7 @@ mod tests {
                 "tag",
                 Filters {
                     tags: list("core"),
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![ROOT],
             ),
@@ -207,7 +210,7 @@ mod tests {
                 "orphans",
                 Filters {
                     orphans: true,
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![ROOT],
             ),
@@ -215,7 +218,7 @@ mod tests {
                 "leaves",
                 Filters {
                     leaves: true,
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![SIBLING, LEAF],
             ),
@@ -223,7 +226,7 @@ mod tests {
                 "contains",
                 Filters {
                     contains: Some("refines".to_string()),
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![CHILD, SIBLING, LEAF],
             ),
@@ -231,7 +234,7 @@ mod tests {
                 "regex",
                 Filters {
                     regex: Some(Regex::new("SYS-00[12] ").unwrap()),
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![ROOT, CHILD],
             ),
@@ -242,7 +245,7 @@ mod tests {
                 Filters {
                     kinds: list("sys"),
                     leaves: true,
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![SIBLING],
             ),
@@ -250,15 +253,18 @@ mod tests {
                 "alternatives",
                 Filters {
                     tags: vec!["core".to_string(), "ui".to_string()],
-                    ..no_filters()
+                    ..Filters::default()
                 },
                 vec![ROOT, LEAF],
             ),
         ];
 
         for (name, filters, expected) in cases {
-            let matched: Vec<_> = (0..entries.len())
-                .filter(|&index| filters.matches(&entries[index]))
+            let selection = filters.select(&directory).unwrap();
+            let matched: Vec<_> = directory
+                .requirements()
+                .filter(|outline| selection.contains(outline))
+                .map(|outline| outline.hrid.display(3).to_string())
                 .collect();
             assert_eq!(matched, expected, "{name}");
         }

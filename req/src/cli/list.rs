@@ -2,8 +2,7 @@
 //!
 //! Listing is a small pipeline, with one submodule per stage:
 //!
-//! - `entry`: snapshot the requirements into list entries
-//! - `filter`: compile and apply the command-line filters
+//! - `filter`: select the requirements that match the command-line filters
 //! - `row`: produce result rows (traversal, sorting, pagination)
 //! - `render`: print rows as a table, JSON, CSV, or tree
 
@@ -19,13 +18,11 @@ use tracing::instrument;
 
 use super::{parse_hrid, terminal::Colorize};
 
-mod entry;
 mod filter;
 mod render;
 mod row;
 
-use entry::Entries;
-use filter::Filters;
+use filter::{Filters, Selection};
 use render::{ListColumn, Renderer};
 use row::{
     Direction, Row, apply_offset_limit, apply_sort, augment_with_context, produce_base_rows,
@@ -166,13 +163,12 @@ impl List {
 
     fn write_to(&self, root: PathBuf, out: &mut impl Write) -> anyhow::Result<()> {
         let directory = Directory::new(root)?;
-        let digits = directory.config().digits();
         let filters = Filters::new(self)?;
-        let entries = Entries::collect(&directory, filters.need_content())?;
+        let selection = filters.select(&directory)?;
 
-        let mut rows = self.produce_rows(&entries, &filters, digits)?;
+        let mut rows = self.produce_rows(&directory, &selection)?;
         if self.view != View::Tree {
-            apply_sort(&mut rows, &entries, self.sort);
+            apply_sort(&mut rows, self.sort);
         }
 
         let limit = match self.limit {
@@ -205,14 +201,13 @@ impl List {
         }
 
         Renderer {
-            entries: &entries,
+            directory: &directory,
             columns: &self.columns,
             output: self.output,
             tree: self.view == View::Tree,
             quiet: self.quiet,
             ascii: self.ascii,
             highlight: filters.contains.as_deref(),
-            digits,
         }
         .render(&rows, out)?;
 
@@ -237,18 +232,18 @@ impl List {
     }
 
     /// Produce the result rows for the selected relationship view.
-    fn produce_rows(
+    fn produce_rows<'a>(
         &self,
-        entries: &Entries,
-        filters: &Filters,
-        digits: usize,
-    ) -> anyhow::Result<Vec<Row>> {
+        directory: &'a Directory,
+        selection: &Selection,
+    ) -> anyhow::Result<Vec<Row<'a>>> {
+        let digits = directory.config().digits();
         let targets = self
             .targets
             .iter()
             .map(|hrid| {
-                entries
-                    .find(hrid)
+                directory
+                    .find_by_hrid(hrid)
                     .with_context(|| format!("requirement {} not found", hrid.display(digits)))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
@@ -257,67 +252,39 @@ impl List {
 
         // The tree view chooses its own roots when there are no targets.
         if self.view == View::Tree {
-            return Ok(produce_tree_rows(entries, filters, &targets, depth));
+            return Ok(produce_tree_rows(directory, selection, &targets, depth));
         }
 
         let targets = if targets.is_empty() {
-            (0..entries.len()).collect()
+            directory.requirements().collect()
         } else {
             targets
         };
         let related =
-            |direction| produce_direction_rows(entries, filters, &targets, direction, depth);
+            |direction| produce_direction_rows(directory, selection, &targets, direction, depth);
 
         Ok(match self.view {
-            View::Summary | View::Tree => produce_base_rows(entries, filters, &targets),
+            View::Summary | View::Tree => produce_base_rows(selection, &targets),
             View::Parents | View::Ancestors => related(Direction::Up),
             View::Children | View::Descendants => related(Direction::Down),
             View::Context => {
-                let base = produce_base_rows(entries, filters, &targets);
-                augment_with_context(entries, base, depth)
+                let base = produce_base_rows(selection, &targets);
+                augment_with_context(directory, base, depth)
             }
         })
     }
 }
 
-/// Entries and filters shared by the submodule tests.
+/// A store shared by the submodule tests.
 #[cfg(test)]
 mod fixtures {
-    use std::path::PathBuf;
+    use req_core::{Directory, Outline};
+    use tempfile::TempDir;
 
-    use uuid::Uuid;
-
-    use super::{
-        Hrid,
-        entry::{Entries, Entry, LinkRef},
-        filter::Filters,
-    };
-
-    // Indices of the entries returned by `entries`.
-    pub(super) const ROOT: usize = 0;
-    pub(super) const CHILD: usize = 1;
-    pub(super) const SIBLING: usize = 2;
-    pub(super) const LEAF: usize = 3;
-
-    fn entry(id: u128, hrid: &str, title: &str, tags: &[&str], parent: Option<&Entry>) -> Entry {
-        let hrid = Hrid::try_from(hrid).unwrap();
-        let body = parent.map_or_else(String::new, |parent| format!("Refines {}", parent.title));
-        Entry {
-            uuid: Uuid::from_u128(id),
-            title: title.to_string(),
-            tags: tags.iter().map(ToString::to_string).collect(),
-            // Newest first, unlike the order of the HRIDs.
-            created: format!("2024-01-0{}T00:00:00Z", 5 - id).parse().unwrap(),
-            content: format!("# {} {title}\n\n{body}", hrid.display(3)),
-            parents: parent
-                .map(|parent| LinkRef::new(parent.uuid, parent.hrid.clone()))
-                .into_iter()
-                .collect(),
-            children: Vec::new(),
-            path: PathBuf::from(format!("{}.md", hrid.display(3))),
-            hrid,
-        }
-    }
+    pub(super) const ROOT: &str = "SYS-001";
+    pub(super) const CHILD: &str = "SYS-002";
+    pub(super) const SIBLING: &str = "SYS-003";
+    pub(super) const LEAF: &str = "SYSTEM-AUTH-USR-007";
 
     /// ```text
     /// ROOT
@@ -325,31 +292,38 @@ mod fixtures {
     /// │  └─ LEAF
     /// └─ SIBLING
     /// ```
-    pub(super) fn entries() -> Entries {
-        let root = entry(1, "SYS-001", "Root", &["core"], None);
-        let child = entry(2, "SYS-002", "Child", &[], Some(&root));
-        let sibling = entry(3, "SYS-003", "Sibling", &[], Some(&root));
-        let mut leaf = entry(
-            4,
-            "SYSTEM-AUTH-USR-007",
-            "Login",
-            &["Security", "UI"],
-            Some(&child),
-        );
-        leaf.path = PathBuf::from("system/auth/USR-007.md");
-        Entries::new(vec![leaf, sibling, child, root])
+    ///
+    /// They were created in the opposite order to their HRIDs.
+    pub(super) fn store() -> (TempDir, Directory) {
+        let tmp = tempfile::tempdir().unwrap();
+        for (id, hrid, title, tags, parent) in [
+            (1, ROOT, "Root", "core", None),
+            (2, CHILD, "Child", "", Some((1, ROOT, "Root"))),
+            (3, SIBLING, "Sibling", "", Some((1, ROOT, "Root"))),
+            (4, LEAF, "Login", "Security, UI", Some((2, CHILD, "Child"))),
+        ] {
+            let uuid = |id| format!("00000000-0000-0000-0000-00000000000{id}");
+            let (parents, body) = parent.map_or_else(Default::default, |(id, hrid, title)| {
+                let uuid = uuid(id);
+                (
+                    format!("{{uuid: {uuid}, fingerprint: '', hrid: {hrid}}}"),
+                    format!("Refines {title}"),
+                )
+            });
+            let text = format!(
+                "---\n_version: '1'\nuuid: {}\ncreated: 2024-01-0{}T00:00:00Z\ntags: \
+                 [{tags}]\nparents: [{parents}]\n---\n# {hrid} {title}\n\n{body}\n",
+                uuid(id),
+                5 - id
+            );
+            std::fs::write(tmp.path().join(format!("{hrid}.md")), text).unwrap();
+        }
+        let directory = Directory::new(tmp.path().to_path_buf()).unwrap();
+        (tmp, directory)
     }
 
-    pub(super) const fn no_filters() -> Filters {
-        Filters {
-            kinds: Vec::new(),
-            namespaces: Vec::new(),
-            tags: Vec::new(),
-            orphans: false,
-            leaves: false,
-            contains: None,
-            regex: None,
-        }
+    pub(super) fn find<'a>(directory: &'a Directory, hrid: &str) -> &'a Outline {
+        directory.find_by_hrid(&hrid.parse().unwrap()).unwrap()
     }
 }
 
