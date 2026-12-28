@@ -1,32 +1,31 @@
 //! YAML frontmatter (de)serialization for requirement files.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use yaml_serde::Mapping;
 
-use crate::domain::Hrid;
+use crate::domain::{Hrid, Outline, Parent};
 
-/// The YAML frontmatter block of a serialized requirement.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the frontmatter of a requirement holds.
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct FrontMatter {
     pub(super) uuid: Uuid,
     pub(super) created: Timestamp,
     pub(super) tags: BTreeSet<String>,
-    pub(super) parents: Vec<Parent>,
+    pub(super) parents: BTreeMap<Uuid, Parent>,
     /// YAML text of the unrecognised top-level fields.
     pub(super) extra_fields: String,
 }
 
-/// A parent requirement reference in the serialized format.
-#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-pub(super) struct Parent {
-    pub(super) uuid: Uuid,
-    pub(super) fingerprint: String,
+#[derive(Debug, Deserialize)]
+struct ReadParent {
+    uuid: Uuid,
+    fingerprint: String,
     #[serde(deserialize_with = "hrid_from_string")]
-    pub(super) hrid: Hrid,
+    hrid: Hrid,
 }
 
 fn hrid_from_string<'de, D>(deserializer: D) -> Result<Hrid, D::Error>
@@ -48,7 +47,7 @@ enum ReadFrontMatter {
         #[serde(default)]
         tags: BTreeSet<String>,
         #[serde(default)]
-        parents: Vec<Parent>,
+        parents: Vec<ReadParent>,
         #[serde(flatten)]
         unknown: Mapping,
     },
@@ -92,6 +91,16 @@ impl FrontMatter {
         } else {
             extra_fields_text(yaml, &unknown)?
         };
+        let parents = parents
+            .into_iter()
+            .map(
+                |ReadParent {
+                     uuid,
+                     fingerprint,
+                     hrid,
+                 }| (uuid, Parent { hrid, fingerprint }),
+            )
+            .collect();
 
         Ok(Self {
             uuid,
@@ -101,27 +110,31 @@ impl FrontMatter {
             extra_fields,
         })
     }
+}
 
-    /// Serialize to YAML, with the unrecognised fields last.
-    pub(super) fn to_yaml(&self, digits: usize) -> Result<String, yaml_serde::Error> {
-        let parents = self
-            .parents
-            .iter()
-            .map(|parent| WriteParent {
-                uuid: parent.uuid,
-                fingerprint: &parent.fingerprint,
-                hrid: parent.hrid.display(digits).to_string(),
-            })
-            .collect();
-        let mut yaml = yaml_serde::to_string(&WriteFrontMatter::V1 {
-            uuid: self.uuid,
-            created: self.created,
-            tags: &self.tags,
-            parents,
-        })?;
-        yaml.push_str(&self.extra_fields);
-        Ok(yaml)
-    }
+/// Serialize the frontmatter to YAML, with the unrecognised fields last.
+pub(super) fn to_yaml(
+    outline: &Outline,
+    extra_fields: &str,
+    digits: usize,
+) -> Result<String, yaml_serde::Error> {
+    let parents = outline
+        .parents
+        .iter()
+        .map(|(uuid, parent)| WriteParent {
+            uuid: *uuid,
+            fingerprint: &parent.fingerprint,
+            hrid: parent.hrid.display(digits).to_string(),
+        })
+        .collect();
+    let mut yaml = yaml_serde::to_string(&WriteFrontMatter::V1 {
+        uuid: outline.uuid,
+        created: outline.created,
+        tags: &outline.tags,
+        parents,
+    })?;
+    yaml.push_str(extra_fields);
+    Ok(yaml)
 }
 
 /// Returns the YAML text of the `unknown` fields.
@@ -153,46 +166,44 @@ fn extra_fields_text(yaml: &str, unknown: &Mapping) -> Result<String, yaml_serde
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
-
     use super::*;
-    use crate::domain::hrid::KindString;
 
-    fn req_hrid() -> Hrid {
-        Hrid::new(
-            KindString::new("REQ".to_string()).unwrap(),
-            NonZeroUsize::new(1).unwrap(),
-        )
+    fn write(frontmatter: FrontMatter) -> String {
+        let outline = Outline {
+            uuid: frontmatter.uuid,
+            hrid: "USR-001".parse().unwrap(),
+            title: String::new(),
+            tags: frontmatter.tags,
+            created: frontmatter.created,
+            fingerprint: String::new(),
+            parents: frontmatter.parents,
+        };
+        to_yaml(&outline, &frontmatter.extra_fields, 3).unwrap()
     }
 
     #[test]
-    fn yaml_round_trip() {
-        let uuid = Uuid::parse_str("12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53").unwrap();
-        let created = "2025-07-14T07:15:00Z".parse().unwrap();
-        let tags = BTreeSet::from(["tag1".to_owned()]);
-        let parents = vec![Parent {
-            uuid: Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap(),
+    fn known_fields_are_read_and_written() {
+        let yaml = format!(
+            "{KNOWN}tags:\n- tag1\nparents:\n- uuid: 550e8400-e29b-41d4-a716-446655440000\n  \
+             fingerprint: fp1\n  hrid: REQ-001\n"
+        );
+        let frontmatter = FrontMatter::from_yaml(&yaml).unwrap();
+
+        assert_eq!(frontmatter.tags, BTreeSet::from(["tag1".to_string()]));
+        let parent = Parent {
+            hrid: "REQ-001".parse().unwrap(),
             fingerprint: "fp1".to_string(),
-            hrid: req_hrid(),
-        }];
-
-        let frontmatter = FrontMatter {
-            uuid,
-            created,
-            tags,
-            parents,
-            extra_fields: "owner: alice\n".to_string(),
         };
-        let yaml = frontmatter.to_yaml(3).unwrap();
-
-        assert_eq!(FrontMatter::from_yaml(&yaml).unwrap(), frontmatter);
+        let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+        assert_eq!(frontmatter.parents, BTreeMap::from([(uuid, parent)]));
+        assert_eq!(write(frontmatter), yaml);
     }
 
     const KNOWN: &str = "_version: '1'\nuuid: 12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53\ncreated: \
                          2025-07-14T07:15:00Z\n";
 
     fn rewrite(yaml: &str) -> String {
-        FrontMatter::from_yaml(yaml).unwrap().to_yaml(3).unwrap()
+        write(FrontMatter::from_yaml(yaml).unwrap())
     }
 
     #[test]
@@ -263,22 +274,5 @@ literal: |+
             rewrite(&unindented),
             format!("{KNOWN}note: 'one tags: two'\n")
         );
-    }
-
-    #[test]
-    fn parent_creation() {
-        let uuid = Uuid::parse_str("12b3f5c5-b1a8-4aa8-a882-20ff1c2aab53").unwrap();
-        let fingerprint = "test-fingerprint".to_string();
-        let hrid = req_hrid();
-
-        let parent = Parent {
-            uuid,
-            fingerprint: fingerprint.clone(),
-            hrid: hrid.clone(),
-        };
-
-        assert_eq!(parent.uuid, uuid);
-        assert_eq!(parent.fingerprint, fingerprint);
-        assert_eq!(parent.hrid, hrid);
     }
 }

@@ -4,10 +4,9 @@ use std::{collections::HashSet, fmt, io, path::PathBuf};
 
 use nonempty::NonEmpty;
 use rayon::iter::{Either, IntoParallelRefIterator, ParallelIterator};
-use uuid::Uuid;
 
 use super::{Directory, read::Unsaved};
-use crate::{domain::Hrid, storage::MarkdownRequirement};
+use crate::{domain::Hrid, storage::markdown};
 
 /// Error type for flush failures.
 #[derive(Debug, thiserror::Error)]
@@ -77,30 +76,27 @@ impl Directory {
 
         let mut failures: Vec<(PathBuf, io::Error)> = Vec::new();
         let mut flushed = Vec::new();
-        let mut writes: Vec<(Uuid, MarkdownRequirement, PathBuf)> = read
+        let mut writes: Vec<_> = read
             .into_iter()
-            .map(|requirement| {
-                let uuid = requirement.uuid();
-                (uuid, requirement.into(), self.paths[&uuid].clone())
-            })
+            .map(|requirement| (self.paths[&requirement.uuid()].clone(), requirement))
             .collect();
         // Deterministic write order (and hence deterministic flushed output).
-        writes.sort_by(|a, b| a.2.cmp(&b.2));
+        writes.sort_by(|(a, _), (b, _)| a.cmp(b));
 
         // Phase 2: perform all writes (each atomic). A failure must not abort
         // the flush: skipping the reconciliation phase after a rename would
         // leave two files with the same UUID and wedge the next load.
-        for (uuid, requirement, path) in writes {
-            match requirement.save_to_path(&path, digits) {
+        for (path, requirement) in writes {
+            let uuid = requirement.uuid();
+            match markdown::save(&requirement, &path, digits) {
                 Ok(()) => {
                     self.unsaved.remove(&uuid);
-                    flushed.push(requirement.hrid);
+                    flushed.push(requirement.hrid().clone());
                 }
                 Err(err) => {
                     failures.push((path, err));
                     // Another requirement may have replaced its old file.
-                    self.unsaved
-                        .insert(uuid, Unsaved::InMemory(requirement.into()));
+                    self.unsaved.insert(uuid, Unsaved::InMemory(requirement));
                 }
             }
         }
