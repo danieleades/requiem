@@ -53,18 +53,6 @@ impl std::error::Error for TreeInsertError {}
 
 /// Error type for linking requirements.
 #[derive(Debug, thiserror::Error)]
-pub enum LinkError {
-    /// The child requirement was not found in the tree.
-    #[error("Child UUID {0} not found in tree")]
-    ChildNotFound(Uuid),
-
-    /// The parent requirement was not found in the tree.
-    #[error("Parent UUID {0} not found in tree")]
-    ParentNotFound(Uuid),
-}
-
-/// Error type for linking requirements.
-#[derive(Debug, thiserror::Error)]
 pub enum LinkRequirementError {
     /// The child HRID was not found in the tree.
     #[error("Child requirement {} not found", .0.display(3))]
@@ -81,18 +69,9 @@ pub enum LinkRequirementError {
 
 /// Error returned when a new link would form a cycle in the requirement graph.
 #[derive(Debug, thiserror::Error)]
-#[error(
-    "Cannot create link: would form a cycle: {} → {}",
-    format_path(.path),
-    format_child(*.child_uuid, .child_hrid.as_ref())
-)]
+#[error("Cannot create link: would form a cycle: {}", format_path(.path))]
 pub struct CycleError {
-    /// The UUID of the child requirement in the rejected link.
-    pub child_uuid: Uuid,
-    /// The HRID of the child requirement, if it is present in the tree.
-    pub child_hrid: Option<Hrid>,
-    /// The existing chain of links that the new link would close, from the
-    /// proposed parent to the child (both inclusive).
+    /// The cycle, starting and ending with the child of the rejected link.
     pub path: Vec<Hrid>,
 }
 
@@ -101,13 +80,6 @@ fn format_path(path: &[Hrid]) -> String {
         .map(|hrid| hrid.display(3).to_string())
         .collect::<Vec<_>>()
         .join(" → ")
-}
-
-fn format_child(uuid: Uuid, hrid: Option<&Hrid>) -> String {
-    hrid.map_or_else(
-        || format!("(UUID: {uuid})"),
-        |hrid| hrid.display(3).to_string(),
-    )
 }
 
 /// Error type for unlinking requirements.

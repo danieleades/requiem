@@ -2,69 +2,49 @@
 
 use uuid::Uuid;
 
-use super::{LinkError, LinkRequirementError, RenameError, Tree, UnlinkRequirementError};
+use super::{LinkRequirementError, RenameError, Tree, UnlinkRequirementError};
 use crate::domain::{Hrid, Parent};
 
-/// Result of linking two requirements together.
-#[derive(Debug)]
-pub struct LinkOutcome {
-    /// UUID of the child requirement.
-    pub child_uuid: Uuid,
-    /// HRID of the child requirement.
-    pub child_hrid: Hrid,
-    /// HRID of the parent requirement.
-    pub parent_hrid: Hrid,
-    /// Whether the relationship already existed prior to linking.
-    pub already_linked: bool,
-}
-
 impl Tree {
-    /// Link two requirements identified by their HRIDs.
+    /// Link two requirements identified by their HRIDs, or refresh the parent's
+    /// fingerprint if they are already linked.
+    ///
+    /// Returns the UUID of the child, and whether the link is new.
     ///
     /// # Errors
     ///
-    /// Returns an error when either HRID does not exist in the tree, when
-    /// the parent/child UUIDs cannot be linked, or when the link would create a
-    /// cycle.
+    /// Returns an error when either HRID does not exist in the tree, or when
+    /// the link would create a cycle.
     pub fn link_requirement(
         &mut self,
         child: &Hrid,
         parent: &Hrid,
-    ) -> Result<LinkOutcome, LinkRequirementError> {
-        let (child_uuid, child_hrid) = {
-            let view = self
-                .find_by_hrid(child)
-                .ok_or_else(|| LinkRequirementError::ChildNotFound(child.clone()))?;
-            (view.uuid, view.hrid.clone())
+    ) -> Result<(Uuid, bool), LinkRequirementError> {
+        let child_uuid = self
+            .find_by_hrid(child)
+            .ok_or_else(|| LinkRequirementError::ChildNotFound(child.clone()))?
+            .uuid;
+        let parent = self
+            .find_by_hrid(parent)
+            .ok_or_else(|| LinkRequirementError::ParentNotFound(parent.clone()))?;
+        let parent_uuid = parent.uuid;
+        let link = Parent {
+            hrid: parent.hrid.clone(),
+            fingerprint: parent.fingerprint.clone(),
         };
-
-        let (parent_uuid, parent_hrid, parent_fingerprint) = {
-            let view = self
-                .find_by_hrid(parent)
-                .ok_or_else(|| LinkRequirementError::ParentNotFound(parent.clone()))?;
-            (view.uuid, view.hrid.clone(), view.fingerprint.clone())
-        };
-
-        // Check if this link would create a cycle
         self.check_would_create_cycle(child_uuid, parent_uuid)?;
 
-        let already_linked = self
-            .upsert_parent_link(child_uuid, parent_uuid, parent_fingerprint)
-            .map_err(|error| match error {
-                LinkError::ChildNotFound(_) => {
-                    LinkRequirementError::ChildNotFound(child_hrid.clone())
-                }
-                LinkError::ParentNotFound(_) => {
-                    LinkRequirementError::ParentNotFound(parent_hrid.clone())
-                }
-            })?;
-
-        Ok(LinkOutcome {
-            child_uuid,
-            child_hrid,
-            parent_hrid,
-            already_linked,
-        })
+        let is_new = self
+            .outlines
+            .get_mut(&child_uuid)
+            .is_some_and(|child| child.parents.insert(parent_uuid, link).is_none());
+        if is_new {
+            self.children
+                .entry(parent_uuid)
+                .or_default()
+                .push(child_uuid);
+        }
+        Ok((child_uuid, is_new))
     }
 
     /// Unlink two requirements identified by their HRIDs.
@@ -153,41 +133,6 @@ impl Tree {
 
         Ok((uuid, children))
     }
-
-    /// Insert or update a parent link for the given child UUID.
-    ///
-    /// Returns `Ok(true)` if an existing link was replaced, or `Ok(false)` if a
-    /// new link was created.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if either the child or parent UUID does not exist in
-    /// the tree.
-    pub fn upsert_parent_link(
-        &mut self,
-        child_uuid: Uuid,
-        parent_uuid: Uuid,
-        fingerprint: String,
-    ) -> Result<bool, LinkError> {
-        let parent_hrid = self.hrid(parent_uuid).cloned();
-        let child = self
-            .outlines
-            .get_mut(&child_uuid)
-            .ok_or(LinkError::ChildNotFound(child_uuid))?;
-        let link = Parent {
-            hrid: parent_hrid.ok_or(LinkError::ParentNotFound(parent_uuid))?,
-            fingerprint,
-        };
-
-        let replaced = child.parents.insert(parent_uuid, link).is_some();
-        if !replaced {
-            self.children
-                .entry(parent_uuid)
-                .or_default()
-                .push(child_uuid);
-        }
-        Ok(replaced)
-    }
 }
 
 #[cfg(test)]
@@ -195,116 +140,6 @@ mod tests {
     use super::*;
     use crate::domain::{RemoveRequirementError, Requirement};
 
-    #[test]
-    fn test_upsert_parent_link_errors_on_missing_parent() {
-        // Test that upsert_parent_link returns an error (not panic) when
-        // trying to link to a parent that doesn't exist
-        let mut tree = Tree::default();
-
-        // Create and insert a child requirement
-        let child_req = Requirement::new(
-            "USR-001".parse().unwrap(),
-            "Child requirement".to_string(),
-            String::new(),
-        );
-        let child_uuid = child_req.uuid();
-        tree.insert(child_req.outline().clone()).unwrap();
-
-        // Try to link to a parent UUID that doesn't exist in the tree
-        let missing_parent_uuid = uuid::Uuid::new_v4();
-
-        // This should return an error, not panic
-        let result =
-            tree.upsert_parent_link(child_uuid, missing_parent_uuid, "fingerprint".to_string());
-
-        // Verify we get a ParentNotFound error
-        assert!(result.is_err(), "Expected error for missing parent");
-        match result {
-            Err(LinkError::ParentNotFound(uuid)) => {
-                assert_eq!(
-                    uuid, missing_parent_uuid,
-                    "Error should contain the missing parent UUID"
-                );
-            }
-            _ => panic!("Expected ParentNotFound error, got: {result:?}"),
-        }
-    }
-
-    #[test]
-    fn test_upsert_parent_link_errors_on_missing_child() {
-        // Test that upsert_parent_link returns an error when child doesn't
-        // exist
-        let mut tree = Tree::default();
-
-        // Create and insert a parent requirement
-        let parent_req = Requirement::new(
-            "SYS-001".parse().unwrap(),
-            "Parent requirement".to_string(),
-            String::new(),
-        );
-        let parent_uuid = parent_req.uuid();
-        tree.insert(parent_req.outline().clone()).unwrap();
-
-        // Try to link a child UUID that doesn't exist
-        let missing_child_uuid = uuid::Uuid::new_v4();
-
-        // This should return an error, not panic
-        let result =
-            tree.upsert_parent_link(missing_child_uuid, parent_uuid, "fingerprint".to_string());
-
-        // Verify we get a ChildNotFound error
-        assert!(result.is_err(), "Expected error for missing child");
-        match result {
-            Err(LinkError::ChildNotFound(uuid)) => {
-                assert_eq!(
-                    uuid, missing_child_uuid,
-                    "Error should contain the missing child UUID"
-                );
-            }
-            _ => panic!("Expected ChildNotFound error, got: {result:?}"),
-        }
-    }
-
-    #[test]
-    fn test_upsert_parent_link_succeeds_when_both_exist() {
-        // Test the happy path - both parent and child exist
-        let mut tree = Tree::default();
-
-        // Create and insert parent and child requirements
-        let parent_req = Requirement::new(
-            "SYS-001".parse().unwrap(),
-            "Parent requirement".to_string(),
-            String::new(),
-        );
-        let parent_uuid = parent_req.uuid();
-        tree.insert(parent_req.outline().clone()).unwrap();
-
-        let child_req = Requirement::new(
-            "USR-001".parse().unwrap(),
-            "Child requirement".to_string(),
-            String::new(),
-        );
-        let child_uuid = child_req.uuid();
-        tree.insert(child_req.outline().clone()).unwrap();
-
-        // This should succeed
-        let result =
-            tree.upsert_parent_link(child_uuid, parent_uuid, "test-fingerprint".to_string());
-
-        assert!(
-            result.is_ok(),
-            "Expected success when both requirements exist"
-        );
-        assert!(
-            !result.unwrap(),
-            "Should return false for new link (not a replacement)"
-        );
-
-        // Verify the link was created
-        let parents = tree.parents(child_uuid);
-        assert_eq!(parents.len(), 1, "Child should have one parent");
-        assert_eq!(parents[0].uuid, parent_uuid, "Parent UUID should match");
-    }
     /// A tree holding `USR-001` linked to parent `SYS-001`.
     fn linked_tree() -> (Tree, Hrid, Hrid) {
         let child: Hrid = "USR-001".parse().unwrap();
@@ -319,19 +154,41 @@ mod tests {
     }
 
     #[test]
-    fn link_requirement_reports_cycle_path() {
+    fn link_requirement_is_new_only_once() {
         let (mut tree, child, parent) = linked_tree();
+        let uuid = tree.find_by_hrid(&child).unwrap().uuid;
+
+        assert_eq!(
+            tree.link_requirement(&child, &parent).unwrap(),
+            (uuid, false)
+        );
+        assert_eq!(tree.parents(uuid).len(), 1);
+
+        tree.unlink_requirement(&child, &parent).unwrap();
+        assert_eq!(
+            tree.link_requirement(&child, &parent).unwrap(),
+            (uuid, true)
+        );
+        let parent = tree.find_by_hrid(&parent).unwrap().uuid;
+        assert_eq!(tree.children(parent).len(), 1);
+    }
+
+    #[test]
+    fn link_requirement_errors() {
+        let (mut tree, child, parent) = linked_tree();
+        let missing: Hrid = "USR-999".parse().unwrap();
+
+        let error = tree.link_requirement(&missing, &parent).unwrap_err();
+        assert!(matches!(error, LinkRequirementError::ChildNotFound(hrid) if hrid == missing));
+
+        let error = tree.link_requirement(&child, &missing).unwrap_err();
+        assert!(matches!(error, LinkRequirementError::ParentNotFound(hrid) if hrid == missing));
 
         let error = tree.link_requirement(&parent, &child).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "Cannot create link: would form a cycle: USR-001 → SYS-001 → SYS-001"
+            "Cannot create link: would form a cycle: SYS-001 → USR-001 → SYS-001"
         );
-        let LinkRequirementError::WouldCreateCycle(cycle) = error else {
-            panic!("Expected WouldCreateCycle error, got: {error:?}");
-        };
-        assert_eq!(cycle.child_hrid.as_ref(), Some(&parent));
-        assert_eq!(cycle.path, [child, parent]);
     }
 
     #[test]

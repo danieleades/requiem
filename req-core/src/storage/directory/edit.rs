@@ -305,34 +305,35 @@ impl Directory {
         Ok(true)
     }
 
-    /// Link two requirements together with a parent-child relationship.
+    /// Link two requirements together with a parent-child relationship, or
+    /// refresh the parent's fingerprint if they are already linked.
+    ///
+    /// Returns whether the link is new.
     ///
     /// # Errors
     ///
     /// This method can fail if:
     ///
-    /// - either the child or parent requirement file cannot be found
-    /// - either the child or parent requirement file cannot be parsed
-    /// - the child requirement file cannot be written to
-    /// - the parent/child UUIDs cannot be linked
+    /// - either the child or parent requirement does not exist
+    /// - the link would form a cycle
     pub fn link_requirement(
         &mut self,
         child: &Hrid,
         parent: &Hrid,
-    ) -> Result<(), LinkRequirementError> {
-        let outcome = self.tree.link_requirement(child, parent)?;
-        self.mark_unsaved(outcome.child_uuid);
+    ) -> Result<bool, LinkRequirementError> {
+        let (child_uuid, is_new) = self.tree.link_requirement(child, parent)?;
+        self.mark_unsaved(child_uuid);
 
-        if !outcome.already_linked {
+        if is_new {
             let digits = self.config.digits();
             tracing::info!(
                 "Linked {} ← {}",
-                outcome.child_hrid.display(digits),
-                outcome.parent_hrid.display(digits)
+                child.display(digits),
+                parent.display(digits)
             );
         }
 
-        Ok(())
+        Ok(is_new)
     }
 
     /// Unlink two requirements, removing the parent-child relationship.
