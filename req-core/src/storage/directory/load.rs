@@ -13,9 +13,9 @@ use yaml_serde::Mapping;
 
 use super::{Directory, DisallowedKind, DuplicateRequirement, UnparseableFile, integrity};
 use crate::{
-    Outline, Requirement,
+    Outline,
     domain::{Hrid, Tree, TreeInsertError},
-    storage::{ConfigError, LoadError, MarkdownRequirement, load_config},
+    storage::{ConfigError, LoadError, load_config, markdown},
 };
 
 /// Error type for directory loading operations.
@@ -318,8 +318,7 @@ fn load_outline(path: &Path) -> Result<Option<(Outline, PathBuf)>, UnparseableFi
     let parse = || -> Result<Outline, LoadError> {
         let text = std::str::from_utf8(&bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let requirement = Requirement::from(MarkdownRequirement::parse(text)?);
-        Ok(requirement.into_parts().0)
+        Ok(markdown::parse(text)?.into_outline())
     };
     let error = match parse() {
         Ok(outline) => return Ok(Some((outline, path.to_path_buf()))),

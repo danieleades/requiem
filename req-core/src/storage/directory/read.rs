@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::Directory;
 use crate::{
     Outline, Requirement,
-    storage::{LoadError, MarkdownRequirement},
+    storage::{LoadError, markdown},
 };
 
 /// Where to find the rest of a requirement that has unsaved changes.
@@ -75,9 +75,9 @@ impl Directory {
 
         let stored = std::fs::read_to_string(&path)
             .map_err(LoadError::from)
-            .and_then(|text| MarkdownRequirement::parse(&text));
+            .and_then(|text| markdown::parse(&text));
         let stored = match stored {
-            Ok(stored) => Requirement::from(stored),
+            Ok(stored) => stored,
             Err(error) => return Err(ReadError::Invalid { path, error }),
         };
         if (stored.uuid(), stored.fingerprint()) != (outline.uuid, &outline.fingerprint) {

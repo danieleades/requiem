@@ -53,9 +53,14 @@ impl Requirement {
         }
     }
 
-    /// Split into the outline, the body and the unrecognised fields.
-    pub(crate) fn into_parts(self) -> (Outline, String, String) {
-        (self.outline, self.body, self.extra_fields)
+    /// Keep only the outline.
+    pub(crate) fn into_outline(self) -> Outline {
+        self.outline
+    }
+
+    /// YAML text of the frontmatter fields that Requiem doesn't recognise.
+    pub(crate) fn extra_fields(&self) -> &str {
+        &self.extra_fields
     }
 
     /// Replace the title, body or tags. Those that are `None` stay the same.

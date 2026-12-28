@@ -13,7 +13,7 @@ mod path_parser;
 
 pub use config::{ConfigError, config_path, load_config, save_config};
 pub use directory::{AcceptResult, Directory, LenientLoad, LoadProblems};
-pub use markdown::{LoadError, MarkdownRequirement};
+pub use markdown::LoadError;
 pub use path_parser::{construct_path_from_hrid, hrid_from_path};
 
 /// Write a file so that a crash can't leave it truncated.
