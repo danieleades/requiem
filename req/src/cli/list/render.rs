@@ -3,11 +3,11 @@
 use std::io::{self, Write};
 
 use clap::ValueEnum;
+use req_core::{Directory, Hrid, Outline};
 use serde::{Serialize, Serializer};
 
 use super::{
     OutputFormat,
-    entry::{Entries, Entry, LinkRef},
     row::{Direction, Row},
 };
 
@@ -41,25 +41,44 @@ impl ListColumn {
         }
     }
 
-    fn value(self, entry: &Entry, digits: usize) -> String {
-        let join_links = |links: &[LinkRef]| {
-            links
-                .iter()
-                .map(|link| link.hrid.display(digits).to_string())
+    fn value(self, directory: &Directory, outline: &Outline) -> String {
+        let digits = directory.config().digits();
+        let join = |hrids: Vec<&Hrid>| {
+            hrids
+                .into_iter()
+                .map(|hrid| hrid.display(digits).to_string())
                 .collect::<Vec<_>>()
                 .join(", ")
         };
 
+        let Outline {
+            uuid, hrid, tags, ..
+        } = outline;
         match self {
-            Self::Hrid => entry.hrid.display(digits).to_string(),
-            Self::Title => entry.title.clone(),
-            Self::Kind => entry.hrid.kind().to_string(),
-            Self::Namespace => entry.hrid.namespace().join("-"),
-            Self::Parents => join_links(&entry.parents),
-            Self::Children => join_links(&entry.children),
-            Self::Tags => entry.tags.join(", "),
-            Self::Path => entry.path.display().to_string(),
-            Self::Created => entry.created.to_string(),
+            Self::Hrid => hrid.display(digits).to_string(),
+            Self::Title => outline.title.clone(),
+            Self::Kind => hrid.kind().to_string(),
+            Self::Namespace => hrid.namespace().join("-"),
+            Self::Parents => join(
+                directory
+                    .parents(*uuid)
+                    .iter()
+                    .map(|link| link.hrid)
+                    .collect(),
+            ),
+            Self::Children => join(
+                directory
+                    .children(*uuid)
+                    .iter()
+                    .map(|child| &child.hrid)
+                    .collect(),
+            ),
+            Self::Tags => tags.iter().cloned().collect::<Vec<_>>().join(", "),
+            Self::Path => directory
+                .path_for(hrid)
+                .map(|path| path.display().to_string())
+                .unwrap_or_default(),
+            Self::Created => outline.created.to_string(),
         }
     }
 }
@@ -85,7 +104,7 @@ const CSV_COLUMNS: &[ListColumn] = &[
 
 /// How to print rows.
 pub(super) struct Renderer<'a> {
-    pub(super) entries: &'a Entries,
+    pub(super) directory: &'a Directory,
     /// The columns to print, or empty for the format's defaults.
     pub(super) columns: &'a [ListColumn],
     pub(super) output: OutputFormat,
@@ -95,7 +114,6 @@ pub(super) struct Renderer<'a> {
     pub(super) ascii: bool,
     /// Text to highlight in titles.
     pub(super) highlight: Option<&'a str>,
-    pub(super) digits: usize,
 }
 
 impl Renderer<'_> {
@@ -149,9 +167,8 @@ impl Renderer<'_> {
                 Direction::Down => "↓ ",
                 Direction::None => "",
             };
-            let entry = &self.entries[row.index];
-            let hrid = entry.hrid.display(self.digits);
-            writeln!(out, "{prefix}{marker}{hrid} {}", entry.title)?;
+            let hrid = row.outline.hrid.display(self.directory.config().digits());
+            writeln!(out, "{prefix}{marker}{hrid} {}", row.outline.title)?;
         }
         Ok(())
     }
@@ -160,7 +177,7 @@ impl Renderer<'_> {
         columns
             .iter()
             .map(|column| {
-                let value = column.value(&self.entries[row.index], self.digits);
+                let value = column.value(self.directory, row.outline);
                 match (column, self.highlight) {
                     (ListColumn::Hrid, _) => add_direction(&value, row),
                     (ListColumn::Title, Some(search)) => highlight_match(&value, search),
@@ -207,9 +224,9 @@ impl Renderer<'_> {
         let rows: Vec<_> = rows
             .iter()
             .map(|row| JsonRow {
-                entry: &self.entries[row.index],
+                directory: self.directory,
+                outline: row.outline,
                 columns: self.columns_or(ListColumn::value_variants()),
-                digits: self.digits,
             })
             .collect();
         serde_json::to_writer_pretty(&mut *out, &rows)?;
@@ -223,10 +240,9 @@ impl Renderer<'_> {
             writeln!(out, "{}", headers.join(","))?;
         }
         for row in rows {
-            let entry = &self.entries[row.index];
             let values: Vec<_> = columns
                 .iter()
-                .map(|column| csv_escape(&column.value(entry, self.digits)))
+                .map(|column| csv_escape(&column.value(self.directory, row.outline)))
                 .collect();
             writeln!(out, "{}", values.join(","))?;
         }
@@ -234,12 +250,12 @@ impl Renderer<'_> {
     }
 }
 
-/// An entry as a JSON object. The HRID is always included, and fields without
-/// a value are left out.
+/// A requirement as a JSON object. The HRID is always included, and fields
+/// without a value are left out.
 struct JsonRow<'a> {
-    entry: &'a Entry,
+    directory: &'a Directory,
+    outline: &'a Outline,
     columns: &'a [ListColumn],
-    digits: usize,
 }
 
 impl Serialize for JsonRow<'_> {
@@ -247,7 +263,7 @@ impl Serialize for JsonRow<'_> {
         let fields = ListColumn::value_variants()
             .iter()
             .filter(|column| **column == ListColumn::Hrid || self.columns.contains(column))
-            .map(|column| (*column, column.value(self.entry, self.digits)))
+            .map(|column| (*column, column.value(self.directory, self.outline)))
             // Titles are a basic part of a requirement, so show empty ones.
             .filter(|(column, value)| *column == ListColumn::Title || !value.is_empty())
             .map(|(column, value)| (column.header().to_ascii_lowercase(), value));
@@ -348,23 +364,26 @@ fn csv_escape(value: &str) -> String {
 mod tests {
     use super::{
         super::{
-            fixtures::{CHILD, LEAF, ROOT, entries, no_filters},
+            filter::Selection,
+            fixtures::{CHILD, LEAF, ROOT, find, store},
             row::{produce_base_rows, produce_direction_rows, produce_tree_rows},
         },
         *,
     };
 
-    fn render(rows: &[Row], configure: impl FnOnce(&mut Renderer)) -> String {
-        let entries = entries();
+    fn render(
+        directory: &Directory,
+        rows: &[Row],
+        configure: impl FnOnce(&mut Renderer),
+    ) -> String {
         let mut renderer = Renderer {
-            entries: &entries,
+            directory,
             columns: &[],
             output: OutputFormat::Table,
             tree: false,
             quiet: false,
             ascii: false,
             highlight: None,
-            digits: 3,
         };
         configure(&mut renderer);
         let mut out = Vec::new();
@@ -372,14 +391,17 @@ mod tests {
         String::from_utf8(out).unwrap()
     }
 
-    fn base_rows(targets: &[usize]) -> Vec<Row> {
-        produce_base_rows(&entries(), &no_filters(), targets)
+    fn base_rows<'a>(directory: &'a Directory, hrids: &[&str]) -> Vec<Row<'a>> {
+        let targets: Vec<_> = hrids.iter().map(|hrid| find(directory, hrid)).collect();
+        produce_base_rows(&Selection::All, &targets)
     }
 
     #[test]
     fn table_aligns_columns_and_marks_direction() {
-        let rows = produce_direction_rows(&entries(), &no_filters(), &[LEAF], Direction::Up, 9);
-        let output = render(&rows, |r| {
+        let (_tmp, directory) = store();
+        let targets = [find(&directory, LEAF)];
+        let rows = produce_direction_rows(&directory, &Selection::All, &targets, Direction::Up, 9);
+        let output = render(&directory, &rows, |r| {
             r.columns = &[ListColumn::Hrid, ListColumn::Title, ListColumn::Tags];
         });
         assert_eq!(
@@ -396,13 +418,20 @@ mod tests {
 
     #[test]
     fn quiet_table_prints_only_hrids_by_default() {
-        let output = render(&base_rows(&[ROOT, LEAF]), |r| r.quiet = true);
+        let (_tmp, directory) = store();
+        let output = render(&directory, &base_rows(&directory, &[ROOT, LEAF]), |r| {
+            r.quiet = true;
+        });
         assert_eq!(output, "SYS-001\nSYSTEM-AUTH-USR-007\n");
     }
 
     #[test]
     fn json_omits_fields_without_a_value() {
-        let output = render(&base_rows(&[ROOT, LEAF]), |r| r.output = OutputFormat::Json);
+        let (_tmp, directory) = store();
+        let output = render(&directory, &base_rows(&directory, &[ROOT, LEAF]), |r| {
+            r.output = OutputFormat::Json;
+        });
+        let path = |hrid| directory.root().join(format!("{hrid}.md"));
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&output).unwrap(),
             serde_json::json!([
@@ -412,7 +441,7 @@ mod tests {
                     "kind": "SYS",
                     "children": "SYS-002, SYS-003",
                     "tags": "core",
-                    "path": "SYS-001.md",
+                    "path": path(ROOT),
                     "created": "2024-01-04T00:00:00Z",
                 },
                 {
@@ -422,7 +451,7 @@ mod tests {
                     "namespace": "SYSTEM-AUTH",
                     "parents": "SYS-002",
                     "tags": "Security, UI",
-                    "path": "system/auth/USR-007.md",
+                    "path": path(LEAF),
                     "created": "2024-01-01T00:00:00Z",
                 },
             ])
@@ -431,7 +460,8 @@ mod tests {
 
     #[test]
     fn json_always_includes_the_hrid() {
-        let output = render(&base_rows(&[CHILD]), |r| {
+        let (_tmp, directory) = store();
+        let output = render(&directory, &base_rows(&directory, &[CHILD]), |r| {
             r.output = OutputFormat::Json;
             r.columns = &[ListColumn::Title];
         });
@@ -443,9 +473,10 @@ mod tests {
 
     #[test]
     fn csv_quotes_values_and_omits_the_header_when_quiet() {
-        let rows = base_rows(&[LEAF]);
+        let (_tmp, directory) = store();
+        let rows = base_rows(&directory, &[LEAF]);
         let render_csv = |quiet| {
-            render(&rows, |r| {
+            render(&directory, &rows, |r| {
                 r.output = OutputFormat::Csv;
                 r.columns = &[ListColumn::Title, ListColumn::Tags];
                 r.quiet = quiet;
@@ -457,14 +488,15 @@ mod tests {
 
     #[test]
     fn tree_lines_join_siblings() {
-        let rows = produce_tree_rows(&entries(), &no_filters(), &[], usize::MAX);
+        let (_tmp, directory) = store();
+        let rows = produce_tree_rows(&directory, &Selection::All, &[], usize::MAX);
         assert_eq!(
-            render(&rows, |r| r.tree = true),
+            render(&directory, &rows, |r| r.tree = true),
             "SYS-001 Root\n├─ ↓ SYS-002 Child\n│  └─ ↓ SYSTEM-AUTH-USR-007 Login\n└─ ↓ SYS-003 \
              Sibling\n"
         );
         assert_eq!(
-            render(&rows, |r| {
+            render(&directory, &rows, |r| {
                 r.tree = true;
                 r.ascii = true;
             }),
