@@ -58,9 +58,7 @@ pub async fn link_requirement(
         .mutate(move |directory| {
             let digits = directory.config().digits();
 
-            let already_linked = directory.children_of(&parent).contains(&child);
-
-            directory
+            let already_linked = !directory
                 .link_requirement(&child, &parent)
                 .map_err(|error| link_error(&error, digits))?;
 

@@ -31,8 +31,8 @@ mod link;
 mod suspect;
 
 pub use error::{
-    CycleError, LinkError, LinkRequirementError, RemoveRequirementError, RenameError,
-    TreeInsertError, UnlinkRequirementError,
+    CycleError, LinkRequirementError, RemoveRequirementError, RenameError, TreeInsertError,
+    UnlinkRequirementError,
 };
 pub use suspect::SuspectLink;
 

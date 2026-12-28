@@ -1,5 +1,7 @@
 //! Cycle detection and prevention for the requirement graph.
 
+use std::{collections::VecDeque, iter};
+
 use rustc_hash::{FxBuildHasher, FxHashMap};
 use uuid::Uuid;
 
@@ -152,241 +154,108 @@ impl Tree {
             || (0..b.len()).any(|offset| (0..a.len()).all(|i| a[i] == b[(offset + i) % b.len()]))
     }
 
-    /// Check if adding a link from child to parent would create a cycle.
-    ///
-    /// Returns `Ok(())` if the link is safe, or `Err()` with the cycle path
-    /// that would be created.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if creating the link would form a cycle in the graph.
-    pub fn check_would_create_cycle(
+    /// Check that a link from `child` to `parent` would not close a cycle.
+    pub(super) fn check_would_create_cycle(
         &self,
-        child_uuid: Uuid,
-        parent_uuid: Uuid,
+        child: Uuid,
+        parent: Uuid,
     ) -> Result<(), CycleError> {
-        // If the parent can reach the child in the graph, then child -> parent
-        // would create a cycle
-        if self.can_reach(parent_uuid, child_uuid) {
-            // Find the cycle path for error reporting
-            let path = self
-                .find_cycle_path(parent_uuid, child_uuid)
-                .iter()
-                .filter_map(|uuid| self.hrid(*uuid).cloned())
+        self.find_path(parent, child).map_or(Ok(()), |path| {
+            let path = iter::once(child)
+                .chain(path)
+                .filter_map(|uuid| self.hrid(uuid).cloned())
                 .collect();
-
-            return Err(CycleError {
-                child_uuid,
-                child_hrid: self.hrid(child_uuid).cloned(),
-                path,
-            });
-        }
-        Ok(())
+            Err(CycleError { path })
+        })
     }
 
-    /// Check if there's a path from source to target in the graph.
-    fn can_reach(&self, source: Uuid, target: Uuid) -> bool {
-        use std::collections::{HashSet, VecDeque};
-
-        let mut visited = HashSet::new();
-        let mut queue = VecDeque::new();
-        queue.push_back(source);
-        visited.insert(source);
-
-        while let Some(node) = queue.pop_front() {
-            if node == target {
-                return true;
-            }
-
-            for parent_uuid in self.parent_uuids(node) {
-                if visited.insert(parent_uuid) {
-                    queue.push_back(parent_uuid);
-                }
-            }
-        }
-
-        false
-    }
-
-    /// Find a path from source to target for cycle reporting.
-    fn find_cycle_path(&self, source: Uuid, target: Uuid) -> Vec<Uuid> {
-        use std::collections::{HashMap, VecDeque};
-
-        let mut parent_map: HashMap<Uuid, Uuid> = HashMap::new();
-        let mut queue = VecDeque::new();
-        queue.push_back(source);
-        parent_map.insert(source, source);
-
-        while let Some(node) = queue.pop_front() {
-            if node == target {
-                // Reconstruct path
-                let mut path = vec![target];
-                let mut current = target;
-                while current != source {
-                    current = parent_map[&current];
-                    path.push(current);
-                }
+    /// Find the shortest chain of parent links between two requirements,
+    /// including both.
+    fn find_path(&self, from: Uuid, to: Uuid) -> Option<Vec<Uuid>> {
+        // The requirement that each one was reached from.
+        let mut previous = FxHashMap::default();
+        let mut pending = VecDeque::from([from]);
+        while let Some(uuid) = pending.pop_front() {
+            if uuid == to {
+                let mut path: Vec<_> =
+                    iter::successors(Some(to), |uuid| (*uuid != from).then(|| previous[uuid]))
+                        .collect();
                 path.reverse();
-                return path;
+                return Some(path);
             }
-
-            for parent_uuid in self.parent_uuids(node) {
-                if let std::collections::hash_map::Entry::Vacant(e) = parent_map.entry(parent_uuid)
-                {
-                    e.insert(node);
-                    queue.push_back(parent_uuid);
-                }
+            for parent in self.parent_uuids(uuid) {
+                previous.entry(parent).or_insert_with(|| {
+                    pending.push_back(parent);
+                    uuid
+                });
             }
         }
-
-        vec![]
+        None
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::Requirement;
+    use crate::domain::{Parent, Requirement};
 
-    #[test]
-    fn test_detect_cycles_finds_direct_cycle() {
-        let mut tree = Tree::default();
+    fn hrid(id: usize) -> Hrid {
+        format!("USR-{id:03}").parse().unwrap()
+    }
 
-        // Create two requirements
-        let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
-        let uuid_a = req_a.uuid();
-        tree.insert(req_a.outline().clone()).unwrap();
-
-        let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
-        let uuid_b = req_b.uuid();
-        tree.insert(req_b.outline().clone()).unwrap();
-
-        // Create A → B and B → A (cycle)
-        tree.upsert_parent_link(uuid_a, uuid_b, "fingerprint".to_string())
-            .unwrap();
-        tree.upsert_parent_link(uuid_b, uuid_a, "fingerprint".to_string())
-            .unwrap();
-
-        // Detect cycles
-        let cycles = tree.detect_cycles();
-        assert!(!cycles.is_empty(), "Should detect at least one cycle");
-        assert_eq!(cycles.len(), 1, "Should detect exactly one cycle (A→B→A)");
+    /// Insert `USR-<id>`, without checking its links for cycles.
+    fn insert(tree: &mut Tree, id: usize, parents: &[usize]) {
+        let uuid = |id: usize| Uuid::from_u128(id as u128);
+        let mut outline = Requirement::new(hrid(id), String::new(), String::new())
+            .outline()
+            .clone();
+        outline.uuid = uuid(id);
+        outline.parents = parents
+            .iter()
+            .map(|&id| {
+                let parent = Parent {
+                    hrid: hrid(id),
+                    fingerprint: String::new(),
+                };
+                (uuid(id), parent)
+            })
+            .collect();
+        tree.insert(outline).unwrap();
     }
 
     #[test]
-    fn test_check_would_create_cycle_detects_prevention() {
+    fn detect_cycles_finds_direct_cycle() {
         let mut tree = Tree::default();
+        insert(&mut tree, 1, &[2]);
+        insert(&mut tree, 2, &[1]);
 
-        // Create three requirements: A → B → C
-        let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
-        let uuid_a = req_a.uuid();
-        tree.insert(req_a.outline().clone()).unwrap();
-
-        let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
-        let uuid_b = req_b.uuid();
-        tree.insert(req_b.outline().clone()).unwrap();
-
-        let req_c = Requirement::new("USR-003".parse().unwrap(), "C".to_string(), String::new());
-        let uuid_c = req_c.uuid();
-        tree.insert(req_c.outline().clone()).unwrap();
-
-        let req_d = Requirement::new("USR-004".parse().unwrap(), "D".to_string(), String::new());
-        let uuid_d = req_d.uuid();
-        tree.insert(req_d.outline().clone()).unwrap();
-
-        // Create A → B and B → C
-        tree.upsert_parent_link(uuid_a, uuid_b, "fingerprint".to_string())
-            .unwrap();
-        tree.upsert_parent_link(uuid_b, uuid_c, "fingerprint".to_string())
-            .unwrap();
-
-        // Attempting to create C → A should fail (would create A→B→C→A cycle)
-        let result = tree.check_would_create_cycle(uuid_c, uuid_a);
-        assert!(
-            result.is_err(),
-            "Should detect that C→A would create a cycle"
-        );
-
-        // Attempting to create C → B should fail (would create B→C→B cycle)
-        let result = tree.check_would_create_cycle(uuid_c, uuid_b);
-        assert!(
-            result.is_err(),
-            "Should detect that C→B would create a cycle"
-        );
-
-        // Attempting to create D → A should succeed (no cycle)
-        let result = tree.check_would_create_cycle(uuid_d, uuid_a);
-        assert!(
-            result.is_ok(),
-            "Should allow D→A since it doesn't create a cycle"
-        );
+        assert_eq!(tree.detect_cycles(), [[1, 2, 1].map(hrid)]);
     }
 
     #[test]
-    fn test_check_would_create_cycle_simple_reverse() {
-        // Test the specific scenario from the review comment:
-        // B → A exists (B depends on A)
-        // Try to add A → B (would create a cycle)
-        // This should FAIL but currently SUCCEEDS due to wrong traversal
-        // direction
+    fn links_that_would_close_a_cycle_are_rejected() {
+        // 1 → 2 → 3 → 4, with a shortcut 1 → 3
         let mut tree = Tree::default();
+        insert(&mut tree, 1, &[2, 3]);
+        insert(&mut tree, 2, &[3]);
+        insert(&mut tree, 3, &[4]);
+        insert(&mut tree, 4, &[]);
+        insert(&mut tree, 5, &[]);
 
-        let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
-        let uuid_a = req_a.uuid();
-        tree.insert(req_a.outline().clone()).unwrap();
-
-        let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
-        let uuid_b = req_b.uuid();
-        tree.insert(req_b.outline().clone()).unwrap();
-
-        // Create B → A (B depends on A)
-        tree.upsert_parent_link(uuid_b, uuid_a, "fp".to_string())
-            .unwrap();
-
-        // Now try to add A → B (which would create cycle A → B → A)
-        let result = tree.check_would_create_cycle(uuid_a, uuid_b);
-        assert!(
-            result.is_err(),
-            "Should detect that A→B would create cycle (B→A already exists)"
-        );
-    }
-
-    #[test]
-    fn test_check_would_create_cycle_detects_ancestor_to_descendant() {
-        let mut tree = Tree::default();
-
-        // Create chain: A → B → C → D
-        let req_a = Requirement::new("USR-001".parse().unwrap(), "A".to_string(), String::new());
-        let uuid_a = req_a.uuid();
-        tree.insert(req_a.outline().clone()).unwrap();
-
-        let req_b = Requirement::new("USR-002".parse().unwrap(), "B".to_string(), String::new());
-        let uuid_b = req_b.uuid();
-        tree.insert(req_b.outline().clone()).unwrap();
-
-        let req_c = Requirement::new("USR-003".parse().unwrap(), "C".to_string(), String::new());
-        let uuid_c = req_c.uuid();
-        tree.insert(req_c.outline().clone()).unwrap();
-
-        let req_d = Requirement::new("USR-004".parse().unwrap(), "D".to_string(), String::new());
-        let uuid_d = req_d.uuid();
-        tree.insert(req_d.outline().clone()).unwrap();
-
-        // Create A → B, B → C, C → D
-        tree.upsert_parent_link(uuid_a, uuid_b, "fp".to_string())
-            .unwrap();
-        tree.upsert_parent_link(uuid_b, uuid_c, "fp".to_string())
-            .unwrap();
-        tree.upsert_parent_link(uuid_c, uuid_d, "fp".to_string())
-            .unwrap();
-
-        // This test case specifically targets the bug in can_reach:
-        // Trying to link D → A should fail because A already reaches D
-        let result = tree.check_would_create_cycle(uuid_d, uuid_a);
-        assert!(
-            result.is_err(),
-            "Should detect that D→A would create cycle (A→B→C→D→A)"
-        );
+        for (child, parent, expected) in [
+            (2, 1, Some(vec![2, 1, 2])),
+            (4, 1, Some(vec![4, 1, 3, 4])),
+            (4, 4, Some(vec![4, 4])),
+            (5, 1, None),
+            (1, 5, None),
+            (1, 4, None),
+        ] {
+            let result = tree
+                .check_would_create_cycle(Uuid::from_u128(child), Uuid::from_u128(parent))
+                .map_err(|error| error.path);
+            let expected = expected.map(|ids| ids.into_iter().map(hrid).collect::<Vec<_>>());
+            assert_eq!(result.err(), expected, "{child} → {parent}");
+        }
     }
 
     #[test]
@@ -425,19 +294,8 @@ mod tests {
         const DEPTH: usize = 20_000;
 
         let mut tree = Tree::default();
-        let mut uuids = Vec::with_capacity(DEPTH);
         for i in 1..=DEPTH {
-            let req = Requirement::new(
-                format!("USR-{i}").parse().unwrap(),
-                String::new(),
-                String::new(),
-            );
-            uuids.push(req.uuid());
-            tree.insert(req.outline().clone()).unwrap();
-        }
-        for pair in uuids.windows(2) {
-            tree.upsert_parent_link(pair[0], pair[1], "fp".to_string())
-                .unwrap();
+            insert(&mut tree, i, &[i + 1]);
         }
 
         assert_eq!(tree.detect_cycles(), Vec::<Vec<Hrid>>::new());
