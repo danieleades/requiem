@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/danieleades/requiem/compare/requirements-manager-v0.2.0...requirements-manager-v0.3.0) - 2027-01-02
+
+### Added
+
+- add req graph ([#253](https://github.com/danieleades/requiem/pull/253))
+
+### Fixed
+
+- list misplaced files in a fixed order ([#272](https://github.com/danieleades/requiem/pull/272))
+- [**breaking**] save parent HRIDs with the configured digits ([#268](https://github.com/danieleades/requiem/pull/268))
+- show the current HRID of renamed parents ([#257](https://github.com/danieleades/requiem/pull/257))
+- [**breaking**] reject invalid digits in the config file ([#263](https://github.com/danieleades/requiem/pull/263))
+- exit quietly when a pipe is closed ([#255](https://github.com/danieleades/requiem/pull/255))
+- keep missing parents distinct in req graph ([#256](https://github.com/danieleades/requiem/pull/256))
+- let req config set work without init and change digits ([#251](https://github.com/danieleades/requiem/pull/251))
+- list what req delete would delete ([#252](https://github.com/danieleades/requiem/pull/252))
+- show the current parent in req review ([#250](https://github.com/danieleades/requiem/pull/250))
+
+### Other
+
+- count requirements without copying their links ([#275](https://github.com/danieleades/requiem/pull/275))
+- return exit codes instead of exiting ([#266](https://github.com/danieleades/requiem/pull/266))
+- [**breaking**] plan deletions in the core ([#267](https://github.com/danieleades/requiem/pull/267))
+- [**breaking**] store and lend requirement content as one value ([#265](https://github.com/danieleades/requiem/pull/265))
+- [**breaking**] move file handling out of the domain ([#262](https://github.com/danieleades/requiem/pull/262))
+
 ## [0.2.0](https://github.com/danieleades/requiem/compare/requirements-manager-v0.1.1...requirements-manager-v0.2.0) - 2026-12-27
 
 ### Added
